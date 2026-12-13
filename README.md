@@ -1,7 +1,7 @@
 # Smart Display
 
 Turns an old touchscreen laptop into an always-on family display: a shared calendar,
-weather, and controls for Philips Hue lights, Kasa plugs and Blink cameras. Anyone can use it
+weather, and controls for Philips Hue lights, Hubspace lights/plugs/fans, Kasa plugs and Blink cameras. Anyone can use it
 from the screen, no sign-in needed. A PIN (optional) protects Setup and arming the cameras.
 
 ## What's on the screen
@@ -10,12 +10,12 @@ from the screen, no sign-in needed. A PIN (optional) protects Setup and arming t
 - **Calendar**: month and week views, one color per person. Tap a name at the top to hide
   or show that person. Swipe left or right to change month. **+ Add event** works by touch,
   with a built-in on-screen keyboard.
-- **Home**: every Hue room and light, and every Kasa plug or strip outlet. Tap to switch on or
-  off; slide to dim.
+- **Home**: every Hue room and light, every Hubspace light, plug, switch and fan, and every
+  Kasa plug or strip outlet. Tap to switch on or off; slide to dim (or set fan speed).
 - **Cameras**: Blink camera snapshots and battery, tap one for live video, arm or disarm,
   and a **Clips** tab with the last 7 days of motion clips. (Built from Blink Live Viewer.)
 - **Setup**: people and calendar links, town for weather, night dimming, PIN, Hue pairing,
-  Kasa sign-in, Blink sign-in.
+  Hubspace sign-in, Kasa sign-in, Blink sign-in.
 
 The screen dims at night (default 10 pm to 6:30 am; a tap wakes it for 2 minutes) and goes
 back to Today after 3 minutes without a touch.
@@ -63,7 +63,8 @@ By default only the laptop itself can open the display. To let phones on your Wi
 
 - `server/` — one Python (aiohttp) process.
   `calendars.py` reads iCal links (with repeating events), `kasa_hub.py` uses python-kasa,
-  `hue_hub.py` talks to the Hue Bridge on your network, `blink_hub.py` uses blinkpy (sign-in,
+  `hue_hub.py` talks to the Hue Bridge on your network, `hubspace_hub.py` uses aioafero
+  (Hubspace's cloud, with the emailed sign-in code), `blink_hub.py` uses blinkpy (sign-in,
   2-step code, live view turned into MJPEG, clips, arm/disarm).
 - `web/` — the touch screen: plain HTML/CSS/JavaScript, no build step.
 - Blink has no official API; if Blink changes its sign-in, the service updates blinkpy each

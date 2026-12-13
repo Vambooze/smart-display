@@ -274,7 +274,7 @@ function renderWeather() {
 }
 
 // ------------------------------------------------------------------ smart home
-const ICON = { room: "🏠", light: "💡", plug: "🔌" };
+const ICON = { room: "🏠", light: "💡", plug: "🔌", fan: "🌀" };
 async function loadDevices() {
   try {
     const r = await api("/api/devices"); S.devices = r.data; S.deviceErrors = r.errors || {};
@@ -284,7 +284,7 @@ async function loadDevices() {
 function tile(d) {
   const t = h(`<div class="tile ${d.on ? "on" : ""} ${d.available ? "" : "off-line"}">
     <div class="top"><span class="ti">${ICON[d.kind] || "🔌"}</span><div><div class="nm">${esc(d.name)}</div>
-    <div class="st">${d.available ? (d.on ? (d.brightness != null ? `On · ${d.brightness}%` : "On") : "Off") : "Not responding"}</div></div></div></div>`);
+    <div class="st">${d.available ? (d.on ? (d.brightness != null ? `On · ${d.kind === "fan" ? "speed " : ""}${d.brightness}%` : "On") : "Off") : "Not responding"}</div></div></div></div>`);
   t.onclick = (e) => { if (e.target.tagName !== "INPUT") setDevice(d, { on: !d.on }); };
   if (d.brightness != null && d.available) {
     const r = h(`<input type="range" min="1" max="100" value="${d.brightness}">`);
@@ -305,15 +305,16 @@ function renderDevices() {
   Object.values(errs).filter(Boolean).forEach(m => notes.appendChild(h(`<div class="note">${esc(m)}</div>`)));
   if (!S.cfg.hue.paired) notes.appendChild(h(`<div class="note">Hue isn't connected yet. Pair the Hue Bridge in Setup.</div>`));
   const box = $("#home-tiles"); box.innerHTML = "";
-  const groups = [["Rooms", d => d.kind === "room"], ["Hue lights", d => d.brand === "Hue" && d.kind === "light"], ["Kasa", d => d.brand === "Kasa"]];
+  const groups = [["Rooms", d => d.kind === "room"], ["Hue lights", d => d.brand === "Hue" && d.kind === "light"],
+    ["Hubspace", d => d.brand === "Hubspace"], ["Kasa", d => d.brand === "Kasa"]];
   for (const [label, test] of groups) {
     const list = S.devices.filter(test); if (!list.length) continue;
     const g = h(`<div class="group"><h3>${label}</h3><div class="tiles"></div></div>`);
     list.forEach(d => $(".tiles", g).appendChild(tile(d))); box.appendChild(g);
   }
-  if (!S.devices.length) box.appendChild(h(`<div class="empty">No devices found yet. Kasa plugs are found automatically on your Wi-Fi; Hue needs pairing in Setup.</div>`));
+  if (!S.devices.length) box.appendChild(h(`<div class="empty">No devices found yet. Kasa plugs are found automatically on your Wi-Fi; Hue and Hubspace are connected in Setup.</div>`));
   const quick = $("#quick-devices .tiles"); quick.innerHTML = "";
-  const q = S.devices.filter(d => d.kind === "room").concat(S.devices.filter(d => d.brand === "Kasa")).slice(0, 6);
+  const q = S.devices.filter(d => d.kind === "room").concat(S.devices.filter(d => d.brand !== "Hue")).slice(0, 6);
   q.forEach(d => { const t = tile(d); $("input", t)?.remove(); quick.appendChild(t); });
   if (!q.length) quick.appendChild(h(`<div class="empty">Your rooms and plugs will show here.</div>`));
 }
@@ -467,6 +468,8 @@ async function renderSetup() {
     <div class="modal-actions"><button class="btn primary" id="kasa-save">Save &amp; search again</button></div>
   </div>
 
+  <div class="card setup-card"><h3>Hubspace</h3><div id="hubspace-setup"></div></div>
+
   <div class="card setup-card"><h3>Blink</h3><div id="blink-setup"></div></div>
   <p class="muted">Data folder on this computer holds settings, events and Blink sign-in.</p>`;
 
@@ -542,6 +545,29 @@ async function renderSetup() {
     } catch (e) { toast(e.message, true); }
   };
   renderBlinkSetup();
+  renderHubspaceSetup();
+}
+
+async function renderHubspaceSetup() {
+  const box = $("#hubspace-setup"); if (!box) return;
+  const st = (await api("/api/hubspace/status")).data;
+  if (st.state === "ready") {
+    box.innerHTML = `<div class="status good">Signed in${st.username ? " as " + esc(st.username) : ""}</div><button class="btn" id="hs-out">Sign out</button>`;
+    $("#hs-out").onclick = async () => { await api("/api/hubspace/logout", { method: "POST" }); renderHubspaceSetup(); loadDevices(); };
+  } else if (st.state === "needs_code") {
+    box.innerHTML = `<p class="help">Hubspace sent a code to your email.</p><div class="row"><div class="field"><label>Code</label><input id="hs-code" type="text" inputmode="numeric"></div><button class="btn primary" id="hs-verify">Verify</button></div>`;
+    $("#hs-verify").onclick = async () => { try { await api("/api/hubspace/verify", { method: "POST", body: { code: $("#hs-code").value } }); toast("Hubspace connected"); renderHubspaceSetup(); loadDevices(); } catch (e) { toast(e.message, true); } };
+  } else {
+    box.innerHTML = `${st.error ? `<div class="status bad">${esc(st.error)}</div>` : ""}<p class="help">Use the same email and password as the Hubspace phone app. Hubspace devices are controlled through Hubspace's cloud, so they need internet.</p>
+      <div class="row"><div class="field"><label>Hubspace email</label><input id="hs-email" type="email"></div><div class="field"><label>Password</label><input id="hs-pass" type="password"></div>
+      <button class="btn primary" id="hs-in">Sign in</button></div>`;
+    $("#hs-in").onclick = async (e) => {
+      e.target.disabled = true; e.target.textContent = "Signing in…";
+      try { await api("/api/hubspace/login", { method: "POST", body: { email: $("#hs-email").value, password: $("#hs-pass").value } }); }
+      catch (err) { toast(err.message, true); }
+      renderHubspaceSetup(); loadDevices();
+    };
+  }
 }
 
 async function renderBlinkSetup() {

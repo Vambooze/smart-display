@@ -5,3 +5,4 @@ python-kasa>=0.10
 blinkpy>=0.25.7
 av>=12
 Pillow>=10
+aioafero>=9.0

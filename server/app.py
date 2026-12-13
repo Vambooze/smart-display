@@ -15,6 +15,7 @@ from aiohttp import web
 
 from . import calendars, store
 from .blink_hub import BlinkHub
+from .hubspace_hub import HubspaceHub
 from .hue_hub import HueError, HueHub
 from .kasa_hub import KasaHub
 
@@ -227,7 +228,10 @@ async def devices(request):
     except Exception as exc:  # noqa: BLE001
         hue_err = f"Can't reach the Hue Bridge ({exc})"
     kasa_tiles = await kasa_task
-    return ok(hue_tiles + kasa_tiles, errors={"hue": hue_err, "kasa": app["kasa"].error})
+    hs = app["hubspace"]
+    hs_err = hs.error if hs.state == "error" else None
+    return ok(hue_tiles + hs.list() + kasa_tiles,
+              errors={"hue": hue_err, "kasa": app["kasa"].error, "hubspace": hs_err})
 
 
 @routes.post("/api/devices/{id}")
@@ -238,6 +242,8 @@ async def set_device(request):
     try:
         if dev_id.startswith("kasa:"):
             await request.app["kasa"].set(dev_id, on, bri)
+        elif dev_id.startswith("hubspace:"):
+            await request.app["hubspace"].set(dev_id, on, bri)
         elif dev_id.startswith("hue:"):
             await request.app["hue"].set(request.app["http"], cfg_of(request), dev_id, on, bri)
         else:
@@ -284,6 +290,45 @@ async def hue_forget(request):
     cfg = cfg_of(request)
     cfg["hue"] = {"bridge_ip": "", "username": ""}
     store.save_config(cfg)
+    return ok()
+
+
+# --------------------------------------------------------------------------- Hubspace
+
+@routes.get("/api/hubspace/status")
+async def hubspace_status(request):
+    hub = request.app["hubspace"]
+    return ok({"state": hub.state, "error": hub.error, "username": hub.username})
+
+
+@routes.post("/api/hubspace/login")
+async def hubspace_login(request):
+    if not pin_ok(request):
+        return fail("Wrong PIN", 403)
+    body = await request.json()
+    try:
+        state = await request.app["hubspace"].login(request.app["http"], body.get("email", "").strip(),
+                                                    body.get("password", ""))
+    except Exception as exc:  # noqa: BLE001
+        return fail(exc)
+    return ok({"state": state})
+
+
+@routes.post("/api/hubspace/verify")
+async def hubspace_verify(request):
+    code = ((await request.json()).get("code") or "").strip()
+    try:
+        state = await request.app["hubspace"].verify(request.app["http"], code)
+    except Exception as exc:  # noqa: BLE001
+        return fail(f"That code didn't work ({exc})")
+    return ok({"state": state})
+
+
+@routes.post("/api/hubspace/logout")
+async def hubspace_logout(request):
+    if not pin_ok(request):
+        return fail("Wrong PIN", 403)
+    await request.app["hubspace"].logout()
     return ok()
 
 
@@ -424,12 +469,14 @@ async def _startup(app):
     app["http"] = aiohttp.ClientSession()
     asyncio.ensure_future(app["blink"].resume(app["http"]))
     asyncio.ensure_future(app["kasa"].discover(app["cfg"], force=True))
+    asyncio.ensure_future(app["hubspace"].resume(app["http"]))
     app["blink"].prune_cache()
 
 
 async def _cleanup(app):
     for sess in list(app["blink"].live.values()):
         await sess.stop()
+    await app["hubspace"].logout(forget=False)
     await app["http"].close()
 
 
@@ -437,6 +484,7 @@ def make_app():
     app = web.Application(middlewares=[errors])
     app["cfg"] = store.load_config()
     app["kasa"], app["hue"], app["blink"] = KasaHub(), HueHub(), BlinkHub()
+    app["hubspace"] = HubspaceHub()
     app["clips"] = {}
     app.add_routes(routes)
     app.router.add_static("/static/", WEB_DIR)

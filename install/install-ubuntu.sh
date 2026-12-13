@@ -38,7 +38,7 @@ After=network-online.target
 User=$KIOSK_USER
 WorkingDirectory=$APP_DIR
 Environment=SMARTDISPLAY_PORT=$PORT
-ExecStartPre=-$APP_DIR/.venv/bin/pip install --quiet --upgrade blinkpy python-kasa
+ExecStartPre=-$APP_DIR/.venv/bin/pip install --quiet --upgrade blinkpy python-kasa aioafero
 ExecStart=$APP_DIR/.venv/bin/python -m server.app
 Restart=always
 RestartSec=5
