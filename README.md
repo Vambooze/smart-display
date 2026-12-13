@@ -1,0 +1,70 @@
+# Smart Display
+
+Turns an old touchscreen laptop into an always-on family display: a shared calendar,
+weather, and controls for Philips Hue lights, Kasa plugs and Blink cameras. Anyone can use it
+from the screen, no sign-in needed. A PIN (optional) protects Setup and arming the cameras.
+
+## What's on the screen
+
+- **Today**: what's coming up for everyone this week, the forecast, and quick controls.
+- **Calendar**: month and week views, one color per person. Tap a name at the top to hide
+  or show that person. Swipe left or right to change month. **+ Add event** works by touch,
+  with a built-in on-screen keyboard.
+- **Home**: every Hue room and light, and every Kasa plug or strip outlet. Tap to switch on or
+  off; slide to dim.
+- **Cameras**: Blink camera snapshots and battery, tap one for live video, arm or disarm,
+  and a **Clips** tab with the last 7 days of motion clips. (Built from Blink Live Viewer.)
+- **Setup**: people and calendar links, town for weather, night dimming, PIN, Hue pairing,
+  Kasa sign-in, Blink sign-in.
+
+The screen dims at night (default 10 pm to 6:30 am; a tap wakes it for 2 minutes) and goes
+back to Today after 3 minutes without a touch.
+
+## Calendars
+
+Each person can have several calendars. The display reads them through their private
+iCal link, so no app approval or Google/Microsoft developer setup is needed.
+
+- **Google**: calendar.google.com → ⚙ Settings → click the calendar → *Integrate calendar* →
+  copy **Secret address in iCal format**.
+- **Outlook / Outlook.com**: Settings → Calendar → Shared calendars → *Publish a calendar* →
+  "Can view all details" → Publish → copy the **ICS** link.
+
+Calendars refresh every 5 minutes. Events added on the display are kept on the display
+(they don't appear in Google or Outlook yet).
+
+## Install on the laptop (Ubuntu 24.04)
+
+1. Make an Ubuntu 24.04 LTS Desktop USB stick (ubuntu.com/download/desktop, then balenaEtcher
+   or Rufus) and install it on the laptop, choosing "Erase disk".
+2. Copy this folder to the laptop (USB stick or download), e.g. to `~/smart-display`.
+3. Open a Terminal in that folder and run:
+
+       bash install/install-ubuntu.sh
+
+4. Restart. The laptop signs in by itself and opens the display full screen.
+
+The server runs as the `smartdisplay` service (`systemctl status smartdisplay`,
+logs with `journalctl -u smartdisplay -f`). Settings, events and the Blink sign-in are in
+`~/.smartdisplay` — copy that folder to move everything to another machine.
+
+## Try it on Windows first
+
+Double-click **Try on Windows.bat** (needs Python 3.11+). It opens http://localhost:8765.
+Kasa, Hue and Blink work the same way as on the laptop.
+
+## Use it from phones too (optional)
+
+By default only the laptop itself can open the display. To let phones on your Wi-Fi open
+`http://<laptop-ip>:8765`, add `Environment=SMARTDISPLAY_HOST=0.0.0.0` to
+`/etc/systemd/system/smartdisplay.service` and set a PIN in Setup first.
+
+## How it's built
+
+- `server/` — one Python (aiohttp) process.
+  `calendars.py` reads iCal links (with repeating events), `kasa_hub.py` uses python-kasa,
+  `hue_hub.py` talks to the Hue Bridge on your network, `blink_hub.py` uses blinkpy (sign-in,
+  2-step code, live view turned into MJPEG, clips, arm/disarm).
+- `web/` — the touch screen: plain HTML/CSS/JavaScript, no build step.
+- Blink has no official API; if Blink changes its sign-in, the service updates blinkpy each
+  time it starts.

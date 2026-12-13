@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Smart Display</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+  <nav id="nav">
+    <button data-view="today" class="active"><span class="ico">☀</span><span>Today</span></button>
+    <button data-view="calendar"><span class="ico">▦</span><span>Calendar</span></button>
+    <button data-view="home"><span class="ico">💡</span><span>Home</span></button>
+    <button data-view="cameras"><span class="ico">◉</span><span>Cameras</span></button>
+    <div class="grow"></div>
+    <button data-view="setup"><span class="ico">⚙</span><span>Setup</span></button>
+  </nav>
+
+  <main>
+    <header id="top">
+      <div id="clock"><span id="time"></span><span id="date"></span></div>
+      <div id="now-weather"></div>
+      <div id="people-filter"></div>
+    </header>
+
+    <section id="view-today" class="view active">
+      <div class="today-grid">
+        <div class="card" id="today-agenda"></div>
+        <div class="side">
+          <div class="card" id="forecast"></div>
+          <div class="card" id="quick-devices"><h3>Quick controls</h3><div class="tiles small"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-calendar" class="view">
+      <div class="cal-bar">
+        <button class="btn" id="cal-prev">‹</button>
+        <button class="btn" id="cal-today">Today</button>
+        <button class="btn" id="cal-next">›</button>
+        <h2 id="cal-title"></h2>
+        <div class="grow"></div>
+        <div class="seg" id="cal-mode">
+          <button data-mode="month" class="on">Month</button><button data-mode="week">Week</button>
+        </div>
+        <button class="btn primary" id="cal-add">+ Add event</button>
+      </div>
+      <div id="cal-body"></div>
+    </section>
+
+    <section id="view-home" class="view">
+      <div class="section-head"><h2>Home</h2><div class="grow"></div><button class="btn" id="home-refresh">↻ Refresh</button></div>
+      <div id="home-notes"></div>
+      <div id="home-tiles"></div>
+    </section>
+
+    <section id="view-cameras" class="view">
+      <div class="section-head">
+        <h2>Cameras</h2>
+        <div class="seg" id="cam-mode"><button data-mode="live" class="on">Cameras</button><button data-mode="clips">Clips</button></div>
+        <div class="grow"></div>
+        <div id="cam-systems"></div>
+      </div>
+      <div id="cam-body"></div>
+    </section>
+
+    <section id="view-setup" class="view"><div id="setup-body"></div></section>
+  </main>
+</div>
+
+<div id="modal" class="hidden"><div class="modal-box" id="modal-box"></div></div>
+<div id="viewer" class="hidden"></div>
+<div id="osk" class="hidden"></div>
+<div id="toast" class="hidden"></div>
+<div id="night" class="hidden"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
