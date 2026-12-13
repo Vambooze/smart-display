@@ -319,6 +319,51 @@ function renderDevices() {
   if (!q.length) quick.appendChild(h(`<div class="empty">Your rooms and plugs will show here.</div>`));
 }
 
+// ------------------------------------------------------------------ lists
+S.lists = []; S.listId = "groceries";
+async function loadLists() {
+  try { S.lists = (await api("/api/lists")).data; } catch (e) { toast(e.message, true); }
+  renderLists();
+}
+function renderLists() {
+  const tabs = $("#list-tabs"); tabs.innerHTML = "";
+  if (!S.lists.find(l => l.id === S.listId) && S.lists.length) S.listId = S.lists[0].id;
+  S.lists.forEach(l => {
+    const open = l.items.filter(i => !i.done).length;
+    const b = h(`<button class="${l.id === S.listId ? "on" : ""}">${esc(l.name)}${open ? ` (${open})` : ""}</button>`);
+    b.onclick = () => { S.listId = l.id; renderLists(); }; tabs.appendChild(b);
+  });
+  const lst = S.lists.find(l => l.id === S.listId); const box = $("#list-items"); box.innerHTML = "";
+  if (!lst) return;
+  $("#list-input").placeholder = `Add to ${lst.name}…`;
+  if (!lst.items.length) box.appendChild(h(`<div class="empty">Nothing on the list. Add something above${S.voice ? `, or say "${esc(S.voice.wake)}, add milk to the grocery list"` : ""}.</div>`));
+  [...lst.items.filter(i => !i.done), ...lst.items.filter(i => i.done)].forEach(i => {
+    const by = i.by && S.cfg.people.find(p => p.id === i.by);
+    const row = h(`<div class="li ${i.done ? "done" : ""}"><span class="box">${i.done ? "✓" : ""}</span><span class="nm">${esc(i.name)}</span>
+      ${by ? `<span class="by" style="--c:${esc(by.color)}" title="${esc(by.name)}"></span>` : ""}<button class="x">✕</button></div>`);
+    row.onclick = async (e) => {
+      if (e.target.classList.contains("x")) {
+        lst.items = lst.items.filter(x => x !== i); renderLists();
+        await api(`/api/lists/${lst.id}/items/${i.id}`, { method: "DELETE" }).catch(err => toast(err.message, true));
+      } else {
+        i.done = !i.done; renderLists();
+        await api(`/api/lists/${lst.id}/items/${i.id}`, { method: "PATCH", body: { done: i.done } }).catch(err => toast(err.message, true));
+      }
+    };
+    box.appendChild(row);
+  });
+}
+async function addListItem() {
+  const inp = $("#list-input"), names = inp.value.split(",").map(x => x.trim()).filter(Boolean);
+  if (!names.length) return;
+  inp.value = "";
+  try { await api(`/api/lists/${S.listId}/items`, { method: "POST", body: { names } }); } catch (e) { toast(e.message, true); }
+  loadLists(); inp.focus();
+}
+$("#list-add").onclick = addListItem;
+$("#list-input").addEventListener("keydown", e => { if (e.key === "Enter") addListItem(); });
+$("#list-clear").onclick = async () => { await api(`/api/lists/${S.listId}/clear-done`, { method: "POST" }).catch(e => toast(e.message, true)); loadLists(); };
+
 // ------------------------------------------------------------------ cameras
 async function loadCameras() {
   const body = $("#cam-body"), sys = $("#cam-systems"); sys.innerHTML = "";
@@ -468,6 +513,8 @@ async function renderSetup() {
     <div class="modal-actions"><button class="btn primary" id="kasa-save">Save &amp; search again</button></div>
   </div>
 
+  <div class="card setup-card"><h3>Voice</h3><div id="voice-setup"></div></div>
+
   <div class="card setup-card"><h3>Hubspace</h3><div id="hubspace-setup"></div></div>
 
   <div class="card setup-card"><h3>Blink</h3><div id="blink-setup"></div></div>
@@ -546,6 +593,7 @@ async function renderSetup() {
   };
   renderBlinkSetup();
   renderHubspaceSetup();
+  renderVoiceSetup($("#voice-setup"));
 }
 
 async function renderHubspaceSetup() {
@@ -592,6 +640,134 @@ async function renderBlinkSetup() {
   }
 }
 
+// ------------------------------------------------------------------ voice
+// Audio is captured here (Chromium handles the microphone), sent as 16 kHz PCM to the server,
+// and recognized there offline. Nothing is stored.
+const V = { ws: null, ctx: null, node: null, stream: null, muted: false, hideTimer: null, retry: 2000 };
+const WORKLET = `class Pcm extends AudioWorkletProcessor {
+  constructor() { super(); this.buf = new Int16Array(1600); this.n = 0; }
+  process(inputs) {
+    const ch = inputs[0][0]; if (!ch) return true;
+    for (let i = 0; i < ch.length; i++) {
+      const v = Math.max(-1, Math.min(1, ch[i])); this.buf[this.n++] = v < 0 ? v * 0x8000 : v * 0x7fff;
+      if (this.n === this.buf.length) { this.port.postMessage(this.buf.buffer.slice(0)); this.n = 0; }
+    }
+    return true;
+  }
+}
+registerProcessor("pcm", Pcm);`;
+
+async function startVoice() {
+  const vc = S.cfg.voice || {};
+  $("#mic").classList.toggle("hidden", !vc.enabled);
+  if (!vc.enabled) return stopVoice();
+  if (V.ws) return;
+  V.noRetry = false;
+  try {
+    if (!V.stream) {
+      V.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      V.ctx = new AudioContext({ sampleRate: 16000 });
+      await V.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" })));
+      const src = V.ctx.createMediaStreamSource(V.stream);
+      V.node = new AudioWorkletNode(V.ctx, "pcm");
+      V.node.port.onmessage = e => { if (V.ws?.readyState === 1 && !V.muted) V.ws.send(e.data); };
+      src.connect(V.node);
+    }
+  } catch (e) {
+    $("#mic").classList.add("off"); S.voice = null;
+    toast("Voice is on, but the microphone couldn't be opened: " + e.message, true); return;
+  }
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/voice/ws`);
+  ws.binaryType = "arraybuffer"; V.ws = ws;
+  ws.onopen = () => { V.retry = 2000; $("#mic").classList.remove("off"); S.voice = { wake: vc.wake || "computer" }; if (V.ctx.state === "suspended") V.ctx.resume(); };
+  ws.onmessage = e => onVoice(JSON.parse(e.data));
+  ws.onclose = () => {
+    V.ws = null; $("#mic").classList.add("off");
+    if ((S.cfg.voice || {}).enabled && !V.noRetry) { setTimeout(startVoice, V.retry); V.retry = Math.min(V.retry * 2, 60000); }
+  };
+}
+function stopVoice() {
+  if (V.ws) { const w = V.ws; V.ws = null; w.onclose = null; w.close(); }
+  if (V.stream) { V.stream.getTracks().forEach(t => t.stop()); V.stream = null; V.ctx?.close(); V.ctx = null; }
+  S.voice = null;
+}
+function bubble(heard, reply, linger) {
+  const b = $("#voice-bubble"); b.classList.remove("hidden");
+  if (heard !== undefined) $(".vb-heard", b).textContent = heard;
+  if (reply !== undefined) $(".vb-reply", b).textContent = reply;
+  clearTimeout(V.hideTimer);
+  if (linger) V.hideTimer = setTimeout(() => { b.classList.add("hidden"); $("#mic").classList.remove("listening"); }, linger);
+}
+async function onVoice(m) {
+  S.lastTouch = Date.now(); S.wakeUntil = Date.now() + 60e3; tick();
+  if (m.type === "unavailable") { V.noRetry = true; $("#mic").classList.add("off"); toast(m.message, true); return; }
+  if (m.type === "wake") { $("#mic").classList.add("listening"); bubble("", "", 9000); chime(); }
+  if (m.type === "partial") bubble(m.text, undefined, 9000);
+  if (m.type === "sleep") bubble(undefined, undefined, 10);
+  if (m.type === "heard") bubble(m.text, "…", 15000);
+  if (m.type === "reply") {
+    $("#mic").classList.remove("listening");
+    if (m.show) show(m.show);
+    if (m.live) setTimeout(() => openLive(m.live), 300);
+    if (m.refresh === "lists" && S.view === "lists") loadLists();
+    if (m.refresh === "home") setTimeout(loadDevices, 800);
+    bubble(undefined, m.say || "", m.say ? 8000 : 2000);
+    if (m.say && S.cfg.voice?.speak !== false) await speak(m.say);
+  }
+}
+function chime() {
+  if (!V.ctx) return;
+  const o = V.ctx.createOscillator(), g = V.ctx.createGain();
+  o.frequency.value = 880; g.gain.setValueAtTime(0.15, V.ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, V.ctx.currentTime + 0.25);
+  o.connect(g).connect(V.ctx.destination); o.start(); o.stop(V.ctx.currentTime + 0.25);
+}
+async function speak(text) {
+  V.muted = true;  // don't listen to ourselves
+  try {
+    const audio = new Audio(`/api/voice/say?text=${encodeURIComponent(text)}`);
+    await new Promise((res, rej) => { audio.onended = res; audio.onerror = rej; audio.play().catch(rej); });
+  } catch (_) {
+    if ("speechSynthesis" in window) {
+      await new Promise(res => { const u = new SpeechSynthesisUtterance(text); u.onend = res; u.onerror = res; speechSynthesis.speak(u); setTimeout(res, 15000); });
+    }
+  }
+  setTimeout(() => { V.muted = false; }, 300);
+}
+$("#mic").onclick = () => {
+  if (V.ctx?.state === "suspended") V.ctx.resume();
+  if (V.ws?.readyState === 1) V.ws.send(JSON.stringify({ type: "listen" }));
+  else startVoice();
+};
+
+async function renderVoiceSetup(box) {
+  const vc = Object.assign({ enabled: false, wake: "computer", speak: true }, S.cfg.voice || {});
+  let st;
+  try { st = (await api("/api/voice/status")).data; } catch (e) { box.innerHTML = `<div class="status bad">${esc(e.message)}</div>`; return; }
+  const ready = st.models.speech_to_text;
+  box.innerHTML = `<p class="help">Talk to the display like an Echo: say the wake word, then a command, e.g.
+    "${esc(vc.wake)}, add milk to the grocery list", "${esc(vc.wake)}, turn off the kitchen lights",
+    "${esc(vc.wake)}, what's on the calendar tomorrow", "${esc(vc.wake)}, what's the weather". Speech is understood on this computer; nothing is sent online or recorded.</p>
+    <div class="status ${ready ? "good" : ""}">${ready ? "Speech models installed" + (st.models.voice ? "" : " (spoken replies use the browser's voice)") : st.status === "downloading" ? esc(st.message) : "Speech models not downloaded yet (about 100 MB)"}${st.status === "error" ? `<br><span class="bad">${esc(st.message)}</span>` : ""}</div>
+    ${ready ? "" : `<button class="btn" id="v-dl" ${st.status === "downloading" ? "disabled" : ""}>Download speech models</button>`}
+    <div class="row" style="margin-top:12px"><div class="field"><label>Voice commands</label><select id="v-on"><option value="1">On</option><option value="0">Off</option></select></div>
+      <div class="field"><label>Wake word</label><select id="v-wake">${st.wakes.map(w => `<option>${esc(w)}</option>`).join("")}</select></div>
+      <div class="field"><label>Spoken replies</label><select id="v-speak"><option value="1">On</option><option value="0">Off (text only)</option></select></div>
+      <button class="btn primary" id="v-save">Save</button></div>
+    ${vc.wake === "alexa" ? `<p class="help">Tip: if you also have an Echo nearby, pick a different wake word so both don't answer.</p>` : ""}`;
+  $("#v-on").value = vc.enabled ? "1" : "0"; $("#v-wake").value = vc.wake; $("#v-speak").value = vc.speak === false ? "0" : "1";
+  $("#v-dl")?.addEventListener("click", async () => {
+    await api("/api/voice/download", { method: "POST" }); toast("Downloading… this takes a few minutes");
+    const poll = setInterval(async () => { const s2 = (await api("/api/voice/status")).data; if (s2.status !== "downloading") { clearInterval(poll); renderVoiceSetup(box); stopVoice(); startVoice(); } else $(".status", box).textContent = s2.message; }, 3000);
+  });
+  $("#v-save").onclick = async () => {
+    const voiceCfg = { enabled: $("#v-on").value === "1", wake: $("#v-wake").value, speak: $("#v-speak").value === "1" };
+    try {
+      S.cfg = (await api("/api/config", { method: "PUT", body: { voice: voiceCfg } })).data; toast("Saved");
+      stopVoice(); startVoice(); renderVoiceSetup(box);
+    } catch (e) { toast(e.message, true); }
+  };
+}
+
 // ------------------------------------------------------------------ modal
 let onModalClose = null;
 function openModal(html, onClose) {
@@ -625,7 +801,7 @@ function buildOsk() {
 }
 function oskPress(key) {
   const el = oskTarget; if (!el) return;
-  if (key === "Done") return hideOsk();
+  if (key === "Done") { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); return hideOsk(); }
   if (key === "⇧") { oskShift = !oskShift; return buildOsk(); }
   const canSel = ["text", "search", "url", "password", "tel"].includes(el.type);
   if (key === "⌫") {
@@ -660,6 +836,7 @@ function show(view) {
   $$(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + view));
   hideOsk();
   if (view === "home") loadDevices();
+  if (view === "lists") loadLists();
   if (view === "cameras") loadCameras();
   if (view === "calendar") { loadEvents(); renderCalendar(); }
   if (view === "setup") renderSetup();
@@ -717,7 +894,8 @@ async function boot() {
   setInterval(() => { if (S.view === "home" || S.view === "today") loadDevices(); }, 15e3);
   setInterval(() => { if (startOfDay(new Date()).getTime() !== boot.day) { boot.day = startOfDay(new Date()).getTime(); renderToday(); renderCalendar(); } }, 60e3);
   boot.day = startOfDay(new Date()).getTime();
+  startVoice();
   const start = location.hash.slice(1);
-  if (["calendar", "home", "cameras", "setup"].includes(start)) show(start);
+  if (["calendar", "lists", "home", "cameras", "setup"].includes(start)) show(start);
 }
 boot();

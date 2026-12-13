@@ -27,6 +27,9 @@ python3 -m venv "$APP_DIR/.venv"
 "$APP_DIR/.venv/bin/pip" install --upgrade pip
 "$APP_DIR/.venv/bin/pip" install -r "$APP_DIR/requirements.txt"
 
+echo "==> Downloading offline speech models (about 100 MB, used for voice commands)"
+(cd "$APP_DIR" && "$APP_DIR/.venv/bin/python" -m server.voice) || echo "   (Skipped: you can download them later in Setup → Voice.)"
+
 echo "==> Installing the background service"
 sudo tee /etc/systemd/system/smartdisplay.service >/dev/null <<UNIT
 [Unit]
@@ -61,6 +64,7 @@ while true; do
   "\$BROWSER" --kiosk --noerrdialogs --disable-infobars --disable-session-crashed-bubble \\
     --disable-features=TranslateUI --overscroll-history-navigation=0 --disable-pinch \\
     --check-for-update-interval=31536000 --password-store=basic --autoplay-policy=no-user-gesture-required \\
+    --use-fake-ui-for-media-stream \\
     "\$URL"
   sleep 3
 done

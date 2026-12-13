@@ -6,3 +6,5 @@ blinkpy>=0.25.7
 av>=12
 Pillow>=10
 aioafero>=9.0
+vosk>=0.3.45
+piper-tts>=1.2

@@ -14,6 +14,15 @@ from the screen, no sign-in needed. A PIN (optional) protects Setup and arming t
   Kasa plug or strip outlet. Tap to switch on or off; slide to dim (or set fan speed).
 - **Cameras**: Blink camera snapshots and battery, tap one for live video, arm or disarm,
   and a **Clips** tab with the last 7 days of motion clips. (Built from Blink Live Viewer.)
+- **Lists**: a shared grocery list and to-do list. Tap to check off, ✕ to remove,
+  **Clear checked** after shopping.
+- **Voice** (turn on in Setup): say the wake word ("computer" by default), then e.g.
+  "add milk and eggs to the grocery list", "what's on the grocery list",
+  "turn off the kitchen lights", "set the living room to fifty percent", "turn off all the lights",
+  "what's on Sam's calendar tomorrow", "what's next", "what's the weather", "show me the front door camera".
+  Or tap the 🎤 button instead of saying the wake word. Speech is recognized on the laptop
+  (Vosk) and answers are spoken by Piper; nothing is sent online or recorded. Arming cameras
+  is screen-only on purpose.
 - **Setup**: people and calendar links, town for weather, night dimming, PIN, Hue pairing,
   Hubspace sign-in, Kasa sign-in, Blink sign-in.
 

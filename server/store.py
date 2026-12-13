@@ -28,6 +28,7 @@ DEFAULT_CONFIG = {
     "night": {"start": "22:00", "end": "06:30", "brightness": 0.25},
     "kasa": {"username": "", "password": ""},
     "hue": {"bridge_ip": "", "username": ""},
+    "voice": {"enabled": False, "wake": "computer", "speak": True},
 }
 
 _lock = threading.Lock()
@@ -106,3 +107,71 @@ def delete_event(event_id):
         kept = [e for e in events if e["id"] != event_id]
         _write(EVENTS_FILE, kept)
         return len(kept) != len(events)
+
+
+# --------------------------------------------------------------------------- lists (groceries etc.)
+LISTS_FILE = os.path.join(DATA_DIR, "lists.json")
+DEFAULT_LISTS = {"lists": [{"id": "groceries", "name": "Groceries", "items": []},
+                           {"id": "todo", "name": "To-do", "items": []}]}
+
+
+def load_lists():
+    return _read(LISTS_FILE, json.loads(json.dumps(DEFAULT_LISTS)))
+
+
+def _find_list(data, list_id):
+    for lst in data["lists"]:
+        if lst["id"] == list_id:
+            return lst
+    raise KeyError("That list doesn't exist")
+
+
+def add_list_items(list_id, names, person_id=None):
+    """Adds items, skipping ones already on the list (an unchecked duplicate)."""
+    with _lock:
+        data = load_lists()
+        lst = _find_list(data, list_id)
+        added = []
+        for name in names:
+            name = " ".join(name.split())[:120]
+            name = name[:1].upper() + name[1:]
+            if not name:
+                continue
+            dup = next((i for i in lst["items"] if i["name"].lower() == name.lower()), None)
+            if dup:
+                dup["done"] = False
+                continue
+            item = {"id": uuid.uuid4().hex[:10], "name": name, "done": False, "by": person_id}
+            lst["items"].append(item)
+            added.append(item)
+        _write(LISTS_FILE, data)
+        return added
+
+
+def update_list_item(list_id, item_id, changes):
+    with _lock:
+        data = load_lists()
+        lst = _find_list(data, list_id)
+        for item in lst["items"]:
+            if item["id"] == item_id:
+                if "done" in changes:
+                    item["done"] = bool(changes["done"])
+                if changes.get("name"):
+                    item["name"] = changes["name"].strip()[:120]
+                _write(LISTS_FILE, data)
+                return item
+    return None
+
+
+def remove_list_items(list_id, item_ids=None, done=False, names=None):
+    """Remove by ids, all checked-off items (done=True), or by name (for voice)."""
+    with _lock:
+        data = load_lists()
+        lst = _find_list(data, list_id)
+        names = {n.lower() for n in (names or [])}
+        before = len(lst["items"])
+        lst["items"] = [i for i in lst["items"]
+                        if not ((item_ids and i["id"] in item_ids) or (done and i["done"])
+                                or (names and i["name"].lower() in names))]
+        _write(LISTS_FILE, data)
+        return before - len(lst["items"])

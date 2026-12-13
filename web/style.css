@@ -166,3 +166,26 @@ body.osk-open #modal { padding-top: 10px; }
 #night { position: fixed; inset: 0; background: #000; pointer-events: none; z-index: 70; transition: opacity 2s; }
 .person .row + .row, .person [data-cals] .row { margin-top: 10px; }
 .person [data-cals] { margin: 10px 0; }
+
+/* Lists */
+.list-add { display: flex; gap: 12px; margin-bottom: 16px; }
+.list-add input { flex: 1; min-height: 60px; font-size: 20px; background: var(--card2); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 0 16px; }
+#list-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; align-content: start; }
+.li { display: flex; align-items: center; gap: 14px; background: var(--card); border-radius: 14px; padding: 0 8px 0 16px; min-height: 64px; font-size: 21px; }
+.li .box { width: 34px; height: 34px; border-radius: 10px; border: 2px solid var(--muted); display: grid; place-items: center; flex: none; font-size: 22px; }
+.li.done { opacity: .5; } .li.done .nm { text-decoration: line-through; }
+.li.done .box { background: var(--ok); border-color: var(--ok); color: #fff; }
+.li .nm { flex: 1; }
+.li .x { background: none; border: 0; color: var(--muted); font-size: 22px; width: 56px; height: 56px; }
+.li .by { width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex: none; }
+
+/* Voice */
+#mic { position: fixed; right: 22px; bottom: 22px; width: 76px; height: 76px; border-radius: 50%; border: 0; background: var(--card2); font-size: 32px; z-index: 35; box-shadow: 0 6px 24px #0008; }
+#mic.listening { background: var(--accent); animation: pulse 1.2s infinite; }
+#mic.off { opacity: .35; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 #3b82f6aa; } 100% { box-shadow: 0 0 0 26px #3b82f600; } }
+#voice-bubble { position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%); background: #1c2230; border: 1px solid var(--border); border-radius: 20px; padding: 18px 26px; z-index: 36; min-width: 380px; max-width: 70vw; box-shadow: 0 10px 40px #000a; }
+#voice-bubble .vb-heard { color: var(--muted); font-size: 20px; min-height: 26px; }
+#voice-bubble .vb-heard:empty::before { content: "Listening…"; }
+#voice-bubble .vb-reply { font-size: 24px; margin-top: 6px; }
+#voice-bubble .vb-reply:empty { display: none; }

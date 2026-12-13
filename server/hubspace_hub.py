@@ -122,6 +122,20 @@ class HubspaceHub:
                           "brightness": speed.speed if speed else None, "available": bool(fan.available)})
         return tiles
 
+    def debug(self):
+        """What the Hubspace cloud returned, without secrets (for troubleshooting)."""
+        if self.bridge is None:
+            return {"state": self.state, "error": self.error}
+        out = {"state": self.state, "controllers": {}, "raw_devices": []}
+        for name, ctl in getattr(self.bridge, "_controllers", {}).items():
+            out["controllers"][name] = [{"id": getattr(i, "id", None), "name": _name(i),
+                                         "type": type(i).__name__} for i in ctl]
+        for dev in getattr(self.bridge, "_known_afero_devices", {}).values():
+            out["raw_devices"].append({"class": getattr(dev, "device_class", None),
+                                       "name": getattr(dev, "friendly_name", None),
+                                       "model": getattr(dev, "model", None)})
+        return out
+
     async def set(self, dev_id, on=None, brightness=None):
         if self.bridge is None:
             raise KeyError("Hubspace isn't signed in.")

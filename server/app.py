@@ -14,6 +14,8 @@ import aiohttp
 from aiohttp import web
 
 from . import calendars, store
+from . import devices as device_hub
+from . import voice
 from .blink_hub import BlinkHub
 from .hubspace_hub import HubspaceHub
 from .hue_hub import HueError, HueHub
@@ -85,7 +87,7 @@ async def put_config(request):
         return fail("Wrong PIN", 403)
     body = await request.json()
     cfg = cfg_of(request)
-    for key in ("home_name", "units", "clock_24h", "night", "location"):
+    for key in ("home_name", "units", "clock_24h", "night", "location", "voice"):
         if key in body:
             cfg[key] = body[key]
     if "people" in body:
@@ -171,20 +173,56 @@ async def refresh_calendars(_request):
     return ok()
 
 
+# --------------------------------------------------------------------------- lists
+
+@routes.get("/api/lists")
+async def get_lists(_request):
+    return ok(store.load_lists()["lists"])
+
+
+@routes.post("/api/lists/{list_id}/items")
+async def add_items(request):
+    body = await request.json()
+    names = body.get("names") or [body.get("name", "")]
+    try:
+        return ok(store.add_list_items(request.match_info["list_id"], names, body.get("by")))
+    except KeyError as exc:
+        return fail(exc, 404)
+
+
+@routes.patch("/api/lists/{list_id}/items/{item_id}")
+async def edit_item(request):
+    item = store.update_list_item(request.match_info["list_id"], request.match_info["item_id"],
+                                  await request.json())
+    return ok(item) if item else fail("That item is gone", 404)
+
+
+@routes.delete("/api/lists/{list_id}/items/{item_id}")
+async def delete_item(request):
+    store.remove_list_items(request.match_info["list_id"], item_ids={request.match_info["item_id"]})
+    return ok()
+
+
+@routes.post("/api/lists/{list_id}/clear-done")
+async def clear_done(request):
+    return ok(store.remove_list_items(request.match_info["list_id"], done=True))
+
+
 # --------------------------------------------------------------------------- weather (Open-Meteo, no key needed)
 
 _weather = {"at": 0, "key": None, "data": None}
 
 
-@routes.get("/api/weather")
-async def weather(request):
-    loc = cfg_of(request)["location"]
+async def get_weather(app):
+    """Open-Meteo forecast for the configured town (cached 15 minutes), or None."""
+    cfg = app["cfg"]
+    loc = cfg["location"]
     if loc.get("lat") is None:
-        return ok(None)
-    unit = cfg_of(request).get("units", "fahrenheit")
+        return None
+    unit = cfg.get("units", "fahrenheit")
     key = (loc["lat"], loc["lon"], unit)
     if _weather["key"] == key and time.time() - _weather["at"] < 900:
-        return ok(_weather["data"])
+        return _weather["data"]
     params = {
         "latitude": loc["lat"], "longitude": loc["lon"], "timezone": "auto", "forecast_days": 5,
         "current": "temperature_2m,weather_code,is_day",
@@ -192,15 +230,20 @@ async def weather(request):
         "temperature_unit": unit,
     }
     try:
-        async with request.app["http"].get("https://api.open-meteo.com/v1/forecast", params=params,
-                                           timeout=aiohttp.ClientTimeout(total=10)) as resp:
+        async with app["http"].get("https://api.open-meteo.com/v1/forecast", params=params,
+                                   timeout=aiohttp.ClientTimeout(total=10)) as resp:
             resp.raise_for_status()
             data = await resp.json()
     except Exception as exc:  # noqa: BLE001  (offline: keep showing the last forecast)
         log.warning("Weather unavailable: %r", exc)
-        return ok(_weather["data"] if _weather["key"] == key else None)
+        return _weather["data"] if _weather["key"] == key else None
     _weather.update(at=time.time(), key=key, data=data)
-    return ok(data)
+    return data
+
+
+@routes.get("/api/weather")
+async def weather(request):
+    return ok(await get_weather(request.app))
 
 
 @routes.get("/api/geocode")
@@ -220,36 +263,17 @@ async def geocode(request):
 
 @routes.get("/api/devices")
 async def devices(request):
-    app, cfg = request.app, cfg_of(request)
-    kasa_task = asyncio.ensure_future(app["kasa"].list(cfg))
-    hue_tiles, hue_err = [], None
-    try:
-        hue_tiles = await app["hue"].list(app["http"], cfg)
-    except Exception as exc:  # noqa: BLE001
-        hue_err = f"Can't reach the Hue Bridge ({exc})"
-    kasa_tiles = await kasa_task
-    hs = app["hubspace"]
-    hs_err = hs.error if hs.state == "error" else None
-    return ok(hue_tiles + hs.list() + kasa_tiles,
-              errors={"hue": hue_err, "kasa": app["kasa"].error, "hubspace": hs_err})
+    tiles, errs = await device_hub.list_all(request.app)
+    return ok(tiles, errors=errs)
 
 
 @routes.post("/api/devices/{id}")
 async def set_device(request):
-    dev_id = request.match_info["id"]
     body = await request.json()
-    on, bri = body.get("on"), body.get("brightness")
     try:
-        if dev_id.startswith("kasa:"):
-            await request.app["kasa"].set(dev_id, on, bri)
-        elif dev_id.startswith("hubspace:"):
-            await request.app["hubspace"].set(dev_id, on, bri)
-        elif dev_id.startswith("hue:"):
-            await request.app["hue"].set(request.app["http"], cfg_of(request), dev_id, on, bri)
-        else:
-            return fail("Unknown device", 404)
+        await device_hub.set_one(request.app, request.match_info["id"], body.get("on"), body.get("brightness"))
     except (KeyError, HueError) as exc:
-        return fail(exc)
+        return fail(exc.args[0] if exc.args else exc)
     return ok()
 
 
@@ -299,6 +323,11 @@ async def hue_forget(request):
 async def hubspace_status(request):
     hub = request.app["hubspace"]
     return ok({"state": hub.state, "error": hub.error, "username": hub.username})
+
+
+@routes.get("/api/hubspace/debug")
+async def hubspace_debug(request):
+    return ok(request.app["hubspace"].debug())
 
 
 @routes.post("/api/hubspace/login")
@@ -487,6 +516,7 @@ def make_app():
     app["hubspace"] = HubspaceHub()
     app["clips"] = {}
     app.add_routes(routes)
+    voice.setup_routes(app)
     app.router.add_static("/static/", WEB_DIR)
     app.on_startup.append(_startup)
     app.on_cleanup.append(_cleanup)
