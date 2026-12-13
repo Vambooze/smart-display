@@ -1,7 +1,7 @@
 # Smart Display
 
 Turns an old touchscreen laptop into an always-on family display: a shared calendar,
-weather, and controls for Philips Hue lights, Hubspace lights/plugs/fans, Kasa plugs and Blink cameras. Anyone can use it
+weather, and controls for AiDot (Linkind) lights, Philips Hue lights, Hubspace lights/plugs/fans, Kasa plugs and Blink cameras. Anyone can use it
 from the screen, no sign-in needed. A PIN (optional) protects Setup and arming the cameras.
 
 ## What's on the screen
@@ -10,7 +10,7 @@ from the screen, no sign-in needed. A PIN (optional) protects Setup and arming t
 - **Calendar**: month and week views, one color per person. Tap a name at the top to hide
   or show that person. Swipe left or right to change month. **+ Add event** works by touch,
   with a built-in on-screen keyboard.
-- **Home**: every Hue room and light, every Hubspace light, plug, switch and fan, and every
+- **Home**: every AiDot light, every Hue room and light, every Hubspace light, plug, switch and fan, and every
   Kasa plug or strip outlet. Tap to switch on or off; slide to dim (or set fan speed).
 - **Cameras**: Blink camera snapshots and battery, tap one for live video, arm or disarm,
   and a **Clips** tab with the last 7 days of motion clips. (Built from Blink Live Viewer.)
@@ -24,7 +24,7 @@ from the screen, no sign-in needed. A PIN (optional) protects Setup and arming t
   (Vosk) and answers are spoken by Piper; nothing is sent online or recorded. Arming cameras
   is screen-only on purpose.
 - **Setup**: people and calendar links, town for weather, night dimming, PIN, Hue pairing,
-  Hubspace sign-in, Kasa sign-in, Blink sign-in.
+  AiDot, Hubspace, Kasa and Blink sign-in, voice, and updates.
 
 The screen dims at night (default 10 pm to 6:30 am; a tap wakes it for 2 minutes) and goes
 back to Today after 3 minutes without a touch.
@@ -57,10 +57,18 @@ The server runs as the `smartdisplay` service (`systemctl status smartdisplay`,
 logs with `journalctl -u smartdisplay -f`). Settings, events and the Blink sign-in are in
 `~/.smartdisplay` — copy that folder to move everything to another machine.
 
-## Try it on Windows first
+## Install on Windows
 
-Double-click **Try on Windows.bat** (needs Python 3.11+). It opens http://localhost:8765.
-Kasa, Hue and Blink work the same way as on the laptop.
+Double-click **Install on Windows.bat**. It installs Python if needed, sets everything up in
+`%LOCALAPPDATA%\SmartDisplay`, and adds a **Smart Display** icon to the Start menu and desktop
+(and, if you say yes, starts it with Windows). The icon opens the display in its own window.
+
+## Updates
+
+The display updates itself from GitHub (`update_source.json` names the repository): it checks
+at start-up and every night at 3 am, installs any new version, and restarts. Settings and
+sign-ins are in the data folder and are never touched. Setup → Updates shows the installed
+version, has **Check for updates**, and takes a read-only token if the repository is private.
 
 ## Use it from phones too (optional)
 

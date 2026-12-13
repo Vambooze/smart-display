@@ -13,16 +13,20 @@ async def list_all(app):
     except Exception as exc:  # noqa: BLE001
         hue_err = f"Can't reach the Hue Bridge ({exc})"
     kasa_tiles = await kasa_task
-    hs = app["hubspace"]
+    hs, ad = app["hubspace"], app["aidot"]
+    aidot_tiles = await ad.list()
     errors = {"hue": hue_err, "kasa": app["kasa"].error,
-              "hubspace": hs.error if hs.state == "error" else None}
-    return hue_tiles + hs.list() + kasa_tiles, errors
+              "hubspace": hs.error if hs.state == "error" else None,
+              "aidot": ad.error}
+    return hue_tiles + aidot_tiles + hs.list() + kasa_tiles, errors
 
 
 async def set_one(app, dev_id, on=None, brightness=None):
     """Raises KeyError / HueError with a message fit to show the user."""
     if dev_id.startswith("kasa:"):
         await app["kasa"].set(dev_id, on, brightness)
+    elif dev_id.startswith("aidot:"):
+        await app["aidot"].set(dev_id, on, brightness)
     elif dev_id.startswith("hubspace:"):
         await app["hubspace"].set(dev_id, on, brightness)
     elif dev_id.startswith("hue:"):

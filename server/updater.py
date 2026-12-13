@@ -1,0 +1,170 @@
+"""Keeps the display up to date from its GitHub repository.
+
+Checks at start-up, every night at 3 am, and when "Check for updates" is tapped in Setup.
+A new version is downloaded, copied over the app folder (settings live elsewhere, in the data
+folder, and are never touched), its Python packages are installed, and the server restarts.
+"""
+import asyncio
+import io
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
+from datetime import datetime, timedelta
+
+import aiohttp
+
+from . import store
+
+log = logging.getLogger("updater")
+
+APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+VERSION_FILE = os.path.join(APP_DIR, "VERSION")          # commit the files came from
+REPO_FILE = os.path.join(APP_DIR, "update_source.json")   # {"repo": "owner/name", "branch": "main"}
+TOKEN_FILE = os.path.join(store.DATA_DIR, "github_token.txt")  # only needed for a private repo
+RESTART_EXIT_CODE = 3   # the launcher (systemd / Windows) starts the server again
+KEEP = {".venv", ".git", "VERSION", "update_source.json"}
+
+
+def source():
+    try:
+        with open(REPO_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data.get("repo"), data.get("branch", "main")
+    except (OSError, ValueError):
+        return None, "main"
+
+
+def installed_version():
+    try:
+        with open(VERSION_FILE, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def token():
+    try:
+        with open(TOKEN_FILE, encoding="utf-8") as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
+def save_token(value):
+    if value:
+        with open(TOKEN_FILE, "w", encoding="utf-8") as f:
+            f.write(value.strip())
+        try:
+            os.chmod(TOKEN_FILE, 0o600)
+        except OSError:
+            pass
+    elif os.path.exists(TOKEN_FILE):
+        os.remove(TOKEN_FILE)
+
+
+class Updater:
+    def __init__(self):
+        self.state = "idle"       # idle | checking | updating | up_to_date | available | error
+        self.message = ""
+        self.latest = None
+        self.latest_date = None
+        self.checked_at = None
+
+    def _headers(self):
+        h = {"Accept": "application/vnd.github+json", "User-Agent": "smart-display-updater"}
+        t = token()
+        if t:
+            h["Authorization"] = f"Bearer {t}"
+        return h
+
+    def status(self):
+        repo, branch = source()
+        return {"state": self.state, "message": self.message, "repo": repo, "branch": branch,
+                "installed": installed_version()[:7], "latest": (self.latest or "")[:7],
+                "latest_date": self.latest_date, "has_token": bool(token()),
+                "checked_at": self.checked_at}
+
+    async def check(self, session):
+        repo, branch = source()
+        if not repo:
+            self.state, self.message = "error", "No update source set (update_source.json is missing)."
+            return False
+        self.state, self.message = "checking", ""
+        try:
+            url = f"https://api.github.com/repos/{repo}/commits/{branch}"
+            async with session.get(url, headers=self._headers(), timeout=aiohttp.ClientTimeout(total=20)) as r:
+                if r.status in (401, 403, 404):
+                    raise RuntimeError("GitHub refused access. For a private repo, add a read-only token in Setup → Updates."
+                                       if r.status != 403 else "GitHub refused access (check the token, or try again later).")
+                r.raise_for_status()
+                data = await r.json()
+            self.latest = data["sha"]
+            self.latest_date = data["commit"]["committer"]["date"]
+            self.checked_at = datetime.now().isoformat(timespec="minutes")
+            newer = self.latest != installed_version()
+            self.state = "available" if newer else "up_to_date"
+            self.message = "A new version is available." if newer else "Up to date."
+            return newer
+        except Exception as exc:  # noqa: BLE001
+            self.state, self.message = "error", str(exc)
+            log.warning("Update check failed: %s", exc)
+            return False
+
+    async def update(self, session, app=None):
+        """Download, install and restart. Returns only if something went wrong."""
+        repo, _ = source()
+        if not self.latest and not await self.check(session):
+            if self.state != "available":
+                return
+        self.state, self.message = "updating", "Downloading the new version…"
+        try:
+            url = f"https://api.github.com/repos/{repo}/zipball/{self.latest}"
+            async with session.get(url, headers=self._headers(), timeout=aiohttp.ClientTimeout(total=300)) as r:
+                r.raise_for_status()
+                blob = await r.read()
+            loop = asyncio.get_running_loop()
+            self.message = "Installing…"
+            await loop.run_in_executor(None, self._install, blob, self.latest)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Update failed")
+            self.state, self.message = "error", f"Update failed: {exc}"
+            return
+        log.info("Updated to %s; restarting", self.latest[:7])
+        self.message = "Restarting…"
+        await asyncio.sleep(1)
+        os._exit(RESTART_EXIT_CODE)  # the launcher starts the new version
+
+    def _install(self, blob, sha):
+        staging = os.path.join(store.DATA_DIR, "update-staging")
+        shutil.rmtree(staging, ignore_errors=True)
+        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+            z.extractall(staging)
+        top = os.path.join(staging, os.listdir(staging)[0])   # GitHub wraps it in owner-repo-sha/
+        # Remove files that no longer exist in the new version, then copy the new files in.
+        for name in os.listdir(APP_DIR):
+            if name in KEEP or os.path.exists(os.path.join(top, name)):
+                continue
+            path = os.path.join(APP_DIR, name)
+            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+        shutil.copytree(top, APP_DIR, dirs_exist_ok=True)
+        shutil.rmtree(staging, ignore_errors=True)
+        req = os.path.join(APP_DIR, "requirements.txt")
+        subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--upgrade", "-r", req], check=True)
+        with open(VERSION_FILE, "w", encoding="utf-8") as f:
+            f.write(sha)
+
+    async def nightly(self, app):
+        """Check on start-up, then every night at 3 am; install automatically if newer."""
+        await asyncio.sleep(20)
+        while True:
+            if await self.check(app["http"]) and app["cfg"].get("auto_update", True):
+                await self.update(app["http"], app)
+            now = datetime.now()
+            nxt = (now + timedelta(days=1)).replace(hour=3, minute=0, second=0, microsecond=0)
+            if now.hour < 3:
+                nxt = now.replace(hour=3, minute=0, second=0, microsecond=0)
+            await asyncio.sleep((nxt - now).total_seconds())

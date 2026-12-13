@@ -15,8 +15,9 @@ from aiohttp import web
 
 from . import calendars, store
 from . import devices as device_hub
-from . import voice
+from . import updater, voice
 from .blink_hub import BlinkHub
+from .aidot_hub import AidotHub
 from .hubspace_hub import HubspaceHub
 from .hue_hub import HueError, HueHub
 from .kasa_hub import KasaHub
@@ -51,7 +52,10 @@ def pin_ok(request):
 @web.middleware
 async def errors(request, handler):
     try:
-        return await handler(request)
+        resp = await handler(request)
+        if request.path.startswith("/static/"):
+            resp.headers["Cache-Control"] = "no-cache"  # always pick up a freshly installed update
+        return resp
     except web.HTTPException:
         raise
     except (ConnectionResetError, asyncio.CancelledError):
@@ -87,7 +91,7 @@ async def put_config(request):
         return fail("Wrong PIN", 403)
     body = await request.json()
     cfg = cfg_of(request)
-    for key in ("home_name", "units", "clock_24h", "night", "location", "voice"):
+    for key in ("home_name", "units", "clock_24h", "night", "location", "voice", "auto_update"):
         if key in body:
             cfg[key] = body[key]
     if "people" in body:
@@ -317,6 +321,64 @@ async def hue_forget(request):
     return ok()
 
 
+# --------------------------------------------------------------------------- updates
+
+@routes.get("/api/update/status")
+async def update_status(request):
+    return ok(request.app["updater"].status())
+
+
+@routes.post("/api/update/check")
+async def update_check(request):
+    await request.app["updater"].check(request.app["http"])
+    return ok(request.app["updater"].status())
+
+
+@routes.post("/api/update/install")
+async def update_install(request):
+    if not pin_ok(request):
+        return fail("Wrong PIN", 403)
+    asyncio.ensure_future(request.app["updater"].update(request.app["http"], request.app))
+    return ok()
+
+
+@routes.post("/api/update/token")
+async def update_token(request):
+    if not pin_ok(request):
+        return fail("Wrong PIN", 403)
+    updater.save_token((await request.json()).get("token", ""))
+    return ok(request.app["updater"].status())
+
+
+# --------------------------------------------------------------------------- AiDot
+
+@routes.get("/api/aidot/status")
+async def aidot_status(request):
+    hub = request.app["aidot"]
+    return ok({"state": hub.state, "error": hub.error, "username": hub.username, "count": len(hub.devices)})
+
+
+@routes.post("/api/aidot/login")
+async def aidot_login(request):
+    if not pin_ok(request):
+        return fail("Wrong PIN", 403)
+    body = await request.json()
+    try:
+        state = await request.app["aidot"].login(request.app["http"], body.get("email", "").strip(),
+                                                 body.get("password", ""), body.get("country") or "US")
+    except Exception as exc:  # noqa: BLE001
+        return fail(exc)
+    return ok({"state": state})
+
+
+@routes.post("/api/aidot/logout")
+async def aidot_logout(request):
+    if not pin_ok(request):
+        return fail("Wrong PIN", 403)
+    await request.app["aidot"].logout()
+    return ok()
+
+
 # --------------------------------------------------------------------------- Hubspace
 
 @routes.get("/api/hubspace/status")
@@ -499,6 +561,8 @@ async def _startup(app):
     asyncio.ensure_future(app["blink"].resume(app["http"]))
     asyncio.ensure_future(app["kasa"].discover(app["cfg"], force=True))
     asyncio.ensure_future(app["hubspace"].resume(app["http"]))
+    asyncio.ensure_future(app["aidot"].resume(app["http"]))
+    app["update_task"] = asyncio.ensure_future(app["updater"].nightly(app))
     app["blink"].prune_cache()
 
 
@@ -506,6 +570,7 @@ async def _cleanup(app):
     for sess in list(app["blink"].live.values()):
         await sess.stop()
     await app["hubspace"].logout(forget=False)
+    await app["aidot"].logout(forget=False)
     await app["http"].close()
 
 
@@ -514,6 +579,8 @@ def make_app():
     app["cfg"] = store.load_config()
     app["kasa"], app["hue"], app["blink"] = KasaHub(), HueHub(), BlinkHub()
     app["hubspace"] = HubspaceHub()
+    app["aidot"] = AidotHub()
+    app["updater"] = updater.Updater()
     app["clips"] = {}
     app.add_routes(routes)
     voice.setup_routes(app)

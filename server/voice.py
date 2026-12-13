@@ -148,9 +148,12 @@ async def websocket(request):
     awake_until = 0.0
     busy = False
 
+    log.info("Screen connected for voice (wake word: %s)", app["cfg"].get("voice", {}).get("wake", "computer"))
+
     async def run_command(text):
         nonlocal busy
         busy = True
+        log.info("Voice command: %s", text)
         await ws.send_json({"type": "heard", "text": text})
         try:
             result = await commands.handle(app, text)

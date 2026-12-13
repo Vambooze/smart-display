@@ -303,9 +303,8 @@ function renderDevices() {
   const notes = $("#home-notes"); notes.innerHTML = "";
   const errs = S.deviceErrors || {};
   Object.values(errs).filter(Boolean).forEach(m => notes.appendChild(h(`<div class="note">${esc(m)}</div>`)));
-  if (!S.cfg.hue.paired) notes.appendChild(h(`<div class="note">Hue isn't connected yet. Pair the Hue Bridge in Setup.</div>`));
   const box = $("#home-tiles"); box.innerHTML = "";
-  const groups = [["Rooms", d => d.kind === "room"], ["Hue lights", d => d.brand === "Hue" && d.kind === "light"],
+  const groups = [["Rooms", d => d.kind === "room"], ["AiDot lights", d => d.brand === "AiDot"], ["Hue lights", d => d.brand === "Hue" && d.kind === "light"],
     ["Hubspace", d => d.brand === "Hubspace"], ["Kasa", d => d.brand === "Kasa"]];
   for (const [label, test] of groups) {
     const list = S.devices.filter(test); if (!list.length) continue;
@@ -513,7 +512,11 @@ async function renderSetup() {
     <div class="modal-actions"><button class="btn primary" id="kasa-save">Save &amp; search again</button></div>
   </div>
 
+  <div class="card setup-card"><h3>Updates</h3><div id="update-setup"></div></div>
+
   <div class="card setup-card"><h3>Voice</h3><div id="voice-setup"></div></div>
+
+  <div class="card setup-card"><h3>AiDot (Linkind)</h3><div id="aidot-setup"></div></div>
 
   <div class="card setup-card"><h3>Hubspace</h3><div id="hubspace-setup"></div></div>
 
@@ -593,7 +596,61 @@ async function renderSetup() {
   };
   renderBlinkSetup();
   renderHubspaceSetup();
+  renderAidotSetup();
+  renderUpdateSetup();
   renderVoiceSetup($("#voice-setup"));
+}
+
+async function renderUpdateSetup(st) {
+  const box = $("#update-setup"); if (!box) return;
+  if (!st) { try { st = (await api("/api/update/status")).data; } catch (e) { box.innerHTML = `<div class="status bad">${esc(e.message)}</div>`; return; } }
+  const auto = S.cfg.auto_update !== false;
+  box.innerHTML = `<p class="help">The display checks for a new version every night at 3 am and installs it by itself. Your settings and sign-ins are kept.</p>
+    <div class="status ${st.state === "error" ? "bad" : st.state === "up_to_date" ? "good" : ""}">Installed version: ${esc(st.installed || "unknown")}${st.latest ? ` · Newest: ${esc(st.latest)}` : ""}${st.message ? ` · ${esc(st.message)}` : ""}</div>
+    <div class="row"><button class="btn" id="up-check">Check for updates</button>
+      ${st.state === "available" ? `<button class="btn primary" id="up-install">Install update now</button>` : ""}
+      <div class="field"><label>Automatic updates</label><select id="up-auto"><option value="1">On (nightly)</option><option value="0">Off</option></select></div></div>
+    <details class="howto" ${st.state === "error" && /token|access/i.test(st.message) ? "open" : ""}><summary>Private repository? Add a read-only GitHub token</summary>
+      <ol><li>On github.com: your picture → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token.</li>
+      <li>Repository access: <b>Only select repositories</b> → ${esc(st.repo || "smart-display")}. Permissions: <b>Contents: Read-only</b>. Generate, then copy it.</li></ol>
+      <div class="row"><div class="field"><label>GitHub token ${st.has_token ? "(saved)" : ""}</label><input id="up-token" type="password" placeholder="github_pat_…"></div>
+      <button class="btn" id="up-save-token">Save token</button></div></details>`;
+  $("#up-auto").value = auto ? "1" : "0";
+  $("#up-auto").onchange = async () => { S.cfg = (await api("/api/config", { method: "PUT", body: { auto_update: $("#up-auto").value === "1" } })).data; toast("Saved"); };
+  $("#up-check").onclick = async (e) => { e.target.disabled = true; e.target.textContent = "Checking…"; renderUpdateSetup((await api("/api/update/check", { method: "POST" })).data); };
+  $("#up-save-token").onclick = async () => { const d = (await api("/api/update/token", { method: "POST", body: { token: $("#up-token").value } })).data; toast("Token saved"); renderUpdateSetup((await api("/api/update/check", { method: "POST" })).data || d); };
+  $("#up-install")?.addEventListener("click", async () => {
+    await api("/api/update/install", { method: "POST" });
+    box.innerHTML = `<div class="status">Updating… the screen reloads by itself when it's done.</div>`;
+    waitForRestart();
+  });
+}
+function waitForRestart() {
+  let sawDown = false;
+  const t = setInterval(async () => {
+    try { await fetch("/api/config", { cache: "no-store" }); if (sawDown) { clearInterval(t); location.reload(); } }
+    catch (_) { sawDown = true; }
+  }, 2000);
+}
+
+async function renderAidotSetup() {
+  const box = $("#aidot-setup"); if (!box) return;
+  const st = (await api("/api/aidot/status")).data;
+  if (st.state === "ready") {
+    box.innerHTML = `<div class="status good">Signed in${st.username ? " as " + esc(st.username) : ""} · ${st.count} light${st.count === 1 ? "" : "s"} found</div>
+      ${st.error ? `<div class="status bad">${esc(st.error)}</div>` : ""}<button class="btn" id="ad-out">Sign out</button>`;
+    $("#ad-out").onclick = async () => { await api("/api/aidot/logout", { method: "POST" }); renderAidotSetup(); loadDevices(); };
+  } else {
+    box.innerHTML = `${st.error ? `<div class="status bad">${esc(st.error)}</div>` : ""}<p class="help">Use your AiDot app email and password. If you signed up in the AiDot app with Google or Apple, first set a password there (Me → Account). The lights are then switched directly on your Wi-Fi.</p>
+      <div class="row"><div class="field"><label>AiDot email</label><input id="ad-email" type="email"></div><div class="field"><label>Password</label><input id="ad-pass" type="password"></div>
+      <button class="btn primary" id="ad-in">Sign in</button></div>`;
+    $("#ad-in").onclick = async (e) => {
+      e.target.disabled = true; e.target.textContent = "Signing in…";
+      try { await api("/api/aidot/login", { method: "POST", body: { email: $("#ad-email").value, password: $("#ad-pass").value } }); toast("AiDot connected"); }
+      catch (err) { toast(err.message, true); }
+      renderAidotSetup(); loadDevices();
+    };
+  }
 }
 
 async function renderHubspaceSetup() {
@@ -669,6 +726,7 @@ async function startVoice() {
       V.ctx = new AudioContext({ sampleRate: 16000 });
       await V.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" })));
       const src = V.ctx.createMediaStreamSource(V.stream);
+      V.analyser = V.ctx.createAnalyser(); V.analyser.fftSize = 512; src.connect(V.analyser);
       V.node = new AudioWorkletNode(V.ctx, "pcm");
       V.node.port.onmessage = e => { if (V.ws?.readyState === 1 && !V.muted) V.ws.send(e.data); };
       src.connect(V.node);
@@ -679,12 +737,26 @@ async function startVoice() {
   }
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/voice/ws`);
   ws.binaryType = "arraybuffer"; V.ws = ws;
-  ws.onopen = () => { V.retry = 2000; $("#mic").classList.remove("off"); S.voice = { wake: vc.wake || "computer" }; if (V.ctx.state === "suspended") V.ctx.resume(); };
+  ws.onopen = () => { V.retry = 2000; S.voice = { wake: vc.wake || "computer" }; if (V.ctx.state === "suspended") V.ctx.resume().finally(paintMic); paintMic(); };
   ws.onmessage = e => onVoice(JSON.parse(e.data));
   ws.onclose = () => {
     V.ws = null; $("#mic").classList.add("off");
     if ((S.cfg.voice || {}).enabled && !V.noRetry) { setTimeout(startVoice, V.retry); V.retry = Math.min(V.retry * 2, 60000); }
   };
+}
+// Browsers keep audio paused until the page is touched once; resume on the first touch.
+document.addEventListener("pointerdown", () => { if (V.ctx && V.ctx.state === "suspended") V.ctx.resume().then(paintMic); }, true);
+function paintMic() {
+  const m = $("#mic");
+  const asleep = V.ctx && V.ctx.state === "suspended";
+  m.classList.toggle("off", !V.ws || asleep);
+  m.title = asleep ? "Tap anywhere to turn on the microphone" : "Talk";
+}
+function micLevel() {
+  if (!V.analyser) return 0;
+  const a = new Uint8Array(V.analyser.fftSize); V.analyser.getByteTimeDomainData(a);
+  let peak = 0; for (const v of a) peak = Math.max(peak, Math.abs(v - 128));
+  return Math.min(100, Math.round(peak / 128 * 140));
 }
 function stopVoice() {
   if (V.ws) { const w = V.ws; V.ws = null; w.onclose = null; w.close(); }
@@ -753,7 +825,17 @@ async function renderVoiceSetup(box) {
       <div class="field"><label>Wake word</label><select id="v-wake">${st.wakes.map(w => `<option>${esc(w)}</option>`).join("")}</select></div>
       <div class="field"><label>Spoken replies</label><select id="v-speak"><option value="1">On</option><option value="0">Off (text only)</option></select></div>
       <button class="btn primary" id="v-save">Save</button></div>
+    <div class="field" style="margin-top:12px"><label>Microphone test: talk and watch the bar</label><div style="height:16px;background:var(--card2);border-radius:8px;overflow:hidden"><div id="v-level" style="height:100%;width:0;background:var(--ok);transition:width .1s"></div></div>
+      <div class="muted" id="v-state" style="margin-top:6px"></div></div>
     ${vc.wake === "alexa" ? `<p class="help">Tip: if you also have an Echo nearby, pick a different wake word so both don't answer.</p>` : ""}`;
+  clearInterval(V.meter);
+  V.meter = setInterval(() => {
+    const bar = $("#v-level"); if (!bar) return clearInterval(V.meter);
+    bar.style.width = micLevel() + "%";
+    $("#v-state").textContent = !vc.enabled ? "Voice is off." : !V.stream ? "Microphone not open (check the browser's microphone permission)."
+      : V.ctx?.state === "suspended" ? "Microphone paused: tap anywhere on the screen." : !V.ws ? (V.noRetry ? "Speech models missing: download them above." : "Connecting to the speech engine…")
+      : `Listening for "${vc.wake}".`;
+  }, 150);
   $("#v-on").value = vc.enabled ? "1" : "0"; $("#v-wake").value = vc.wake; $("#v-speak").value = vc.speak === false ? "0" : "1";
   $("#v-dl")?.addEventListener("click", async () => {
     await api("/api/voice/download", { method: "POST" }); toast("Downloading… this takes a few minutes");
@@ -883,6 +965,17 @@ document.addEventListener("pointerdown", () => { S.lastTouch = Date.now(); }, tr
 $("#night").addEventListener("pointerdown", e => { e.stopPropagation(); e.preventDefault(); S.wakeUntil = Date.now() + 2 * 60e3; tick(); });
 
 // ------------------------------------------------------------------ start
+// If the server updated itself overnight, reload so the screen runs the new version too.
+async function watchVersion() {
+  let first = null;
+  setInterval(async () => {
+    try {
+      const v = (await (await fetch("/api/update/status", { cache: "no-store" })).json()).data.installed;
+      if (first === null) first = v; else if (v && v !== first) location.reload();
+    } catch (_) { /* server restarting */ }
+  }, 60e3);
+}
+
 async function boot() {
   try { S.cfg = (await api("/api/config")).data; }
   catch (e) { document.body.innerHTML = `<div style="padding:40px;font-size:22px">Can't reach the display server. It may still be starting… (${esc(e.message)})</div>`; setTimeout(() => location.reload(), 5000); return; }
@@ -895,6 +988,7 @@ async function boot() {
   setInterval(() => { if (startOfDay(new Date()).getTime() !== boot.day) { boot.day = startOfDay(new Date()).getTime(); renderToday(); renderCalendar(); } }, 60e3);
   boot.day = startOfDay(new Date()).getTime();
   startVoice();
+  watchVersion();
   const start = location.hash.slice(1);
   if (["calendar", "lists", "home", "cameras", "setup"].includes(start)) show(start);
 }
