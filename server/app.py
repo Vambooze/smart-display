@@ -15,7 +15,7 @@ from aiohttp import web
 
 from . import calendars, store
 from . import devices as device_hub
-from . import updater, voice
+from . import extras, updater, voice
 from .blink_hub import BlinkHub
 from .aidot_hub import AidotHub
 from .hubspace_hub import HubspaceHub
@@ -91,7 +91,7 @@ async def put_config(request):
         return fail("Wrong PIN", 403)
     body = await request.json()
     cfg = cfg_of(request)
-    for key in ("home_name", "units", "clock_24h", "night", "location", "voice", "auto_update"):
+    for key in ("home_name", "units", "clock_24h", "night", "location", "voice", "auto_update", "frame"):
         if key in body:
             cfg[key] = body[key]
     if "people" in body:
@@ -584,6 +584,7 @@ def make_app():
     app["clips"] = {}
     app.add_routes(routes)
     voice.setup_routes(app)
+    extras.setup_routes(app)
     app.router.add_static("/static/", WEB_DIR)
     app.on_startup.append(_startup)
     app.on_cleanup.append(_cleanup)

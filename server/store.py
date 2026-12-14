@@ -29,6 +29,7 @@ DEFAULT_CONFIG = {
     "kasa": {"username": "", "password": ""},
     "hue": {"bridge_ip": "", "username": ""},
     "voice": {"enabled": False, "wake": "computer", "speak": True},
+    "frame": {"enabled": True, "idle_minutes": 5, "seconds": 15},
 }
 
 _lock = threading.Lock()
@@ -175,3 +176,58 @@ def remove_list_items(list_id, item_ids=None, done=False, names=None):
                                 or (names and i["name"].lower() in names))]
         _write(LISTS_FILE, data)
         return before - len(lst["items"])
+
+
+# --------------------------------------------------------------------------- meal planner
+MEALS_FILE = os.path.join(DATA_DIR, "meals.json")
+
+
+def load_meals():
+    """{"2026-12-14": "Tacos", ...}"""
+    return _read(MEALS_FILE, {})
+
+
+def set_meal(day, meal):
+    with _lock:
+        meals = load_meals()
+        meal = " ".join((meal or "").split())[:80]
+        if meal:
+            meals[day] = meal[:1].upper() + meal[1:]
+        else:
+            meals.pop(day, None)
+        # keep the most recent 60 days so the file stays small
+        meals = dict(sorted(meals.items())[-60:])
+        _write(MEALS_FILE, meals)
+        return meals.get(day, "")
+
+
+# --------------------------------------------------------------------------- family notes
+NOTES_FILE = os.path.join(DATA_DIR, "notes.json")
+
+
+def load_notes():
+    return _read(NOTES_FILE, [])
+
+
+def add_note(text, person_id=None):
+    import time
+    with _lock:
+        notes = load_notes()
+        note = {"id": uuid.uuid4().hex[:10], "text": " ".join(text.split())[:240],
+                "personId": person_id, "created": int(time.time())}
+        notes.insert(0, note)
+        _write(NOTES_FILE, notes[:40])
+        return note
+
+
+def delete_note(note_id):
+    with _lock:
+        notes = load_notes()
+        kept = [n for n in notes if n["id"] != note_id]
+        _write(NOTES_FILE, kept)
+        return len(kept) != len(notes)
+
+
+# --------------------------------------------------------------------------- photo frame
+PHOTOS_DIR = os.path.join(DATA_DIR, "photos")
+os.makedirs(PHOTOS_DIR, exist_ok=True)

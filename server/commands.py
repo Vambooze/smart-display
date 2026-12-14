@@ -33,7 +33,7 @@ def words_to_number(text):
         if w in WORD_NUM:
             found = True
             total = total * 100 if WORD_NUM[w] == 100 and total else total + WORD_NUM[w]
-    return min(total, 100) if found else None
+    return total if found else None
 
 
 def split_items(text):
@@ -108,6 +108,19 @@ async def handle(app, text, person_id=None):
     if re.search(r"\bwhat(?:'s| is) (?:the |today's )?date\b|\bwhat day is (?:it|today)\b", text):
         return {"say": f"Today is {datetime.now():%A, %B} {datetime.now().day}."}
 
+    # ---- timers, dinner and notes
+    result = timer_command(app, text)
+    if result:
+        return result
+    result = meal_command(text)
+    if result:
+        return result
+    m = re.match(r"^(?:leave|write|post|add)\s+(?:a\s+)?note\s+(?:that\s+|saying\s+|to\s+say\s+)?(.+)$", text)
+    if m:
+        note = m.group(1).strip()
+        store.add_note(note[:1].upper() + note[1:], person_id)
+        return {"say": "Note posted.", "refresh": "notes", "show": "today"}
+
     # ---- lists
     m = re.match(r"^(?:add|put|write down)\s+(.+?)\s+(?:to|on|onto)\s+(?:the |my |our )?([\w\s-]*?)\s*list$", text)
     if m or re.match(r"^(?:add|put)\s+", text):
@@ -164,7 +177,7 @@ async def handle(app, text, person_id=None):
                 if cam:
                     return {"say": f"Here's the {cam['name']}.", "show": "cameras", "live": cam["name"]}
             return {"say": "Here are the cameras.", "show": "cameras"}
-        for view, words in (("lists", ("list", "grocer", "shopping")), ("calendar", ("calendar", "week", "month")),
+        for view, words in (("meals", ("meal", "dinner", "menu")), ("lists", ("list", "grocer", "shopping")), ("calendar", ("calendar", "week", "month")),
                             ("home", ("light", "home", "device", "plug")), ("today", ("today", "home screen"))):
             if any(w in target for w in words):
                 return {"say": "", "show": view}
@@ -199,6 +212,7 @@ async def device_command(app, text):
             level = words_to_number(m.group(2)) if m.lastindex and m.lastindex >= 2 else None
             if level is None:
                 level = 30 if text.startswith("dim") else 100
+            level = min(level, 100)
         else:
             m = re.match(r"^(?:the\s+)?(.+?)\s+(on|off)$", text)  # "kitchen lights off"
             if not m:
@@ -323,3 +337,113 @@ async def weather(app, text):
         return {"say": f"It's {now} degrees and {words(data['current']['weather_code'])}. "
                        f"Today's high is {hi} and the low is {lo}{rain_txt}."}
     return {"say": f"Tomorrow looks {words(d['weather_code'][1])}, with a high of {hi} and a low of {lo}{rain_txt}."}
+
+
+# --------------------------------------------------------------------------- timers
+UNITS = {"second": 1, "sec": 1, "minute": 60, "min": 60, "hour": 3600, "hr": 3600}
+
+
+def parse_duration(text):
+    """'ten minutes' -> 600, 'an hour and a half' -> 5400, '1 hour 20 minutes' -> 4800."""
+    if re.fullmatch(r"(?:for\s+)?(?:a\s+)?half (?:an|a) hour", text.strip()) or re.search(r"\bhalf an hour\b", text):
+        return 1800
+    text = re.sub(r"\ban?\s+(hour|minute|second)", r"one \1", text)
+    total, found = 0, False
+    for m in re.finditer(r"((?:[\w-]+\s+){0,3}?)(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b", text):
+        words = m.group(1).replace("-", " ").replace(" and ", " ")
+        words = " ".join(w for w in words.split() if w in WORD_NUM or w.isdigit() or w == "a")
+        n = words_to_number(words) if words.strip() not in ("", "a") else 1
+        if words.strip() == "half":
+            n = 0.5
+        unit = UNITS[re.sub(r"s$", "", m.group(2))]
+        total += (n or 1) * unit
+        found = True
+    if found and re.search(r"(hour|minute)s?\s+and\s+a\s+half", text):
+        unit = 3600 if re.search(r"hours?\s+and\s+a\s+half", text) else 60
+        total += unit // 2
+    if not found and re.search(r"half (?:an|a) hour", text):
+        return 1800
+    return int(total) if found else None
+
+
+def say_duration(seconds):
+    seconds = int(round(seconds))
+    h, rest = divmod(seconds, 3600)
+    m, s = divmod(rest, 60)
+    parts = []
+    if h:
+        parts.append(f"{h} hour{'s' if h != 1 else ''}")
+    if m:
+        parts.append(f"{m} minute{'s' if m != 1 else ''}")
+    if s and not h:
+        parts.append(f"{s} second{'s' if s != 1 else ''}")
+    return say_list(parts) or "0 seconds"
+
+
+def timer_command(app, text):
+    timers = app["timers"]
+    if "timer" not in text and "alarm" not in text and not re.search(r"time left|how much time", text):
+        return None
+    if re.search(r"\b(cancel|stop|delete|clear|remove)\b", text):
+        m = re.search(r"(?:cancel|stop|delete|clear|remove)\s+(?:the\s+)?(?:all\s+)?(?:the\s+)?([\w\s]*?)\s*timers?", text)
+        label = (m.group(1).strip() if m else "")
+        if label in ("", "all", "my", "every"):
+            n = timers.remove()
+        else:
+            n = timers.remove(label=label) or (timers.remove() if len(timers.running()) == 1 else 0)
+        return {"say": "Timer cancelled." if n == 1 else (f"{n} timers cancelled." if n else "There's no timer running."),
+                "refresh": "timers"}
+    if re.search(r"how (much|long)|time left|left on", text):
+        running = timers.running()
+        if not running:
+            return {"say": "There's no timer running."}
+        import time as _t
+        bits = [f"{say_duration(t['ends'] - _t.time())} left{(' on the ' + t['label'] + ' timer') if t['label'] else ''}"
+                for t in running[:3]]
+        return {"say": say_list(bits).capitalize() + "."}
+    seconds = parse_duration(text)
+    if not seconds:
+        return {"say": "How long should the timer be?"} if re.search(r"\b(set|start)\b", text) else None
+    m = re.search(r"(?:set|start)\s+(?:a|an|the)\s+(.+?)\s+timer", text)
+    label = m.group(1) if m and not parse_duration(m.group(1)) else ""
+    m2 = re.search(r"timer\s+for\s+(?:the\s+)?([a-z ]+?)\s+for\s+", text)
+    if not label and m2 and not parse_duration(m2.group(1)):
+        label = m2.group(1)
+    timers.add(seconds, label)
+    return {"say": f"{(label.capitalize() + ' timer') if label else 'Timer'} set for {say_duration(seconds)}.",
+            "refresh": "timers"}
+
+
+# --------------------------------------------------------------------------- dinner
+def _meal_day(text):
+    today = date.today()
+    if "tomorrow" in text:
+        return today + timedelta(days=1)
+    for i, wd in enumerate(WEEKDAYS):
+        if re.search(rf"\b{wd}\b", text):
+            return today + timedelta(days=(i - today.weekday()) % 7)
+    return today
+
+
+def _day_words(d):
+    delta = (d - date.today()).days
+    return "tonight" if delta == 0 else "tomorrow" if delta == 1 else f"on {d:%A}"
+
+
+def meal_command(text):
+    if not re.search(r"\b(dinner|supper|for dinner|meal)\b", text):
+        return None
+    m = re.match(r"^(?:add|put|make|set|plan)\s+(.+?)\s+(?:for|as)\s+(?:dinner|supper)(.*)$", text) \
+        or re.match(r"^(?:dinner|supper)\s+(?:tonight|tomorrow|on \w+day|\w+day)?\s*(?:is|will be)\s+(.+)$", text)
+    if m:
+        meal = m.group(1).strip()
+        day = _meal_day(text)
+        store.set_meal(day.isoformat(), meal)
+        return {"say": f"{meal.capitalize()} for dinner {_day_words(day)}.", "refresh": "meals"}
+    if re.search(r"what(?:'s| is| are we having)?\s+(?:for\s+)?(?:dinner|supper)|what's for (?:dinner|supper)", text):
+        day = _meal_day(text)
+        meal = store.load_meals().get(day.isoformat())
+        if not meal:
+            return {"say": f"Nothing's planned for dinner {_day_words(day)} yet.", "show": "meals"}
+        return {"say": f"Dinner {_day_words(day)} is {meal.lower()}."}
+    return None
