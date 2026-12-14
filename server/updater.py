@@ -145,11 +145,19 @@ class Updater:
             z.extractall(staging)
         top = os.path.join(staging, os.listdir(staging)[0])   # GitHub wraps it in owner-repo-sha/
         # Remove files that no longer exist in the new version, then copy the new files in.
-        for name in os.listdir(APP_DIR):
-            if name in KEEP or os.path.exists(os.path.join(top, name)):
-                continue
-            path = os.path.join(APP_DIR, name)
-            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+        for root, dirs, files in os.walk(APP_DIR, topdown=True):
+            rel = os.path.relpath(root, APP_DIR)
+            if rel == ".":
+                dirs[:] = [d for d in dirs if d not in KEEP]
+                files = [f for f in files if f not in KEEP]
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for name in list(dirs):
+                if not os.path.isdir(os.path.join(top, rel, name)):
+                    shutil.rmtree(os.path.join(root, name), ignore_errors=True)
+                    dirs.remove(name)
+            for name in files:
+                if not os.path.exists(os.path.join(top, rel, name)):
+                    os.remove(os.path.join(root, name))
         shutil.copytree(top, APP_DIR, dirs_exist_ok=True)
         shutil.rmtree(staging, ignore_errors=True)
         req = os.path.join(APP_DIR, "requirements.txt")
