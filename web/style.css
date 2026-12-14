@@ -279,3 +279,57 @@ body.osk-open #modal { padding-top: 10px; }
 #a-title { font-size: 52px; font-weight: 600; }
 #alarm .a-hint { font-size: 22px; opacity: .8; }
 #integ-results .li { margin-bottom: 8px; }
+
+/* ---------- Phones (opened from a phone on the home Wi-Fi, or the demo page) */
+@media (max-width: 760px) {
+  html, body { overflow: auto; height: auto; }
+  #app { flex-direction: column-reverse; height: auto; min-height: 100vh; }
+  #nav { position: fixed; left: 0; right: 0; bottom: 0; width: auto; flex-direction: row; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); gap: 2px; z-index: 34; border-right: 0; border-top: 1px solid var(--border); background: rgba(10, 13, 28, .94); overflow-x: auto; }
+  #nav .brand, #nav .grow { display: none; }
+  #nav button { flex: 1 0 58px; padding: 7px 2px; font-size: 11px; border-radius: 14px; gap: 3px; }
+  #nav button .ico { font-size: 22px; }
+  main { padding-bottom: 84px; }
+  #top { padding: calc(12px + env(safe-area-inset-top)) 14px 6px; gap: 10px; min-height: 0; flex-wrap: wrap; }
+  #time { font-size: 34px; } #date { font-size: 15px; }
+  #clock { gap: 10px; }
+  #now-weather { font-size: 17px; } #now-weather .big { font-size: 24px; }
+  #people-filter { order: 5; width: 100%; justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  body.v-today #top { flex-wrap: nowrap; } body.v-today #people-filter { order: 0; width: auto; flex: 1; }
+  .chip { min-height: 38px; padding: 4px 12px; font-size: 14px; flex: none; }
+  .iconbtn { width: 46px; height: 46px; font-size: 22px; }
+  .tpill { min-height: 40px; font-size: 16px; padding: 0 12px; }
+  .view { padding: 4px 14px 18px; overflow: visible; }
+  .view.active { display: block; }
+  .today-grid { display: flex; flex-direction: column; gap: 14px; }
+  .today-grid .side { overflow: visible; }
+  .grow-card { overflow: visible; }
+  .hero .big-time { font-size: 76px; letter-spacing: -3px; }
+  .hero .big-time small { font-size: 24px; }
+  .hero .big-date { font-size: 20px; }
+  .ev .when { width: 84px; font-size: 14px; }
+  .ev .what { font-size: 17px; }
+  .fc .i { font-size: 24px; } .fc .t { font-size: 14px; } .fc .d { font-size: 13px; }
+  .section-head h2, h2 { font-size: 23px; }
+  .cal-bar { flex-wrap: wrap; } .cal-bar h2 { order: -1; width: 100%; margin: 0 0 4px; }
+  .cal-bar .btn { min-height: 46px; padding: 0 14px; font-size: 16px; }
+  .month { height: 70vh; gap: 3px; }
+  .mday { padding: 3px 4px; border-radius: 8px; }
+  .mday .n { font-size: 13px; } .mday.today .n { width: 24px; height: 24px; }
+  .mev { font-size: 10px; border-left-width: 3px; padding-left: 3px; }
+  .week { grid-template-columns: 1fr; }
+  #meal-week { grid-template-columns: 1fr; }
+  .mealday { min-height: 0; flex-direction: row; align-items: center; gap: 14px; padding: 12px 14px; }
+  .mealday .dn { font-size: 17px; width: 64px; } .mealday .mi { font-size: 24px; } .mealday .wd { width: 72px; }
+  .mealday .meal { font-size: 17px; }
+  #list-items { grid-template-columns: 1fr; }
+  .li { font-size: 18px; min-height: 56px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .tile { min-height: 96px; padding: 12px; } .tile .nm { font-size: 15px; } .tile .ti { width: 40px; height: 40px; font-size: 22px; }
+  .modal-box { width: 100%; border-radius: 22px 22px 0 0; max-height: 88vh; padding: 18px; }
+  #modal { align-items: flex-end; padding-top: 0; }
+  .presets { grid-template-columns: repeat(2, 1fr); }
+  .row > .field { min-width: 100%; }
+  #mic { display: none !important; }
+  #frame .f-time { font-size: 72px; } #frame .frame-info { left: 22px; right: 22px; bottom: 30px; }
+  #toast { bottom: 96px; }
+}

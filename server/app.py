@@ -75,6 +75,57 @@ async def get_config(request):
     return ok(store.public_config(cfg_of(request)))
 
 
+def lan_ips():
+    """This computer's address(es) on the home network, for the phone link."""
+    import socket
+    ips = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))   # no packet is sent; this just picks the outgoing interface
+            ips.append(s.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip not in ips and not ip.startswith("127."):
+                ips.append(ip)
+    except OSError:
+        pass
+    return [ip for ip in ips if not ip.startswith("127.")]
+
+
+@routes.get("/api/phone")
+async def phone_status(request):
+    import io
+    host, port = request.app.get("listen", ("127.0.0.1", 8765))
+    want = bool(cfg_of(request).get("phone_access"))
+    urls = [f"http://{ip}:{port}" for ip in lan_ips()]
+    qr = ""
+    if urls:
+        try:
+            import qrcode
+            import qrcode.image.svg
+            buf = io.BytesIO()
+            qrcode.make(urls[0], image_factory=qrcode.image.svg.SvgPathImage, box_size=10).save(buf)
+            qr = buf.getvalue().decode()
+            qr = qr[qr.index("<svg"):]
+        except Exception:  # noqa: BLE001  (qrcode not installed yet)
+            qr = ""
+    return ok({"wanted": want, "open": host not in ("127.0.0.1", "localhost"), "urls": urls, "qr": qr,
+               "env_override": bool(os.environ.get("SMARTDISPLAY_HOST"))})
+
+
+@routes.post("/api/phone/restart")
+async def phone_restart(request):
+    """Phone access changes the network address the server listens on, so it restarts."""
+    async def later():
+        await asyncio.sleep(1)
+        os._exit(updater.RESTART_EXIT_CODE)
+    asyncio.ensure_future(later())
+    return ok()
+
+
 @routes.post("/api/pin/check")
 async def check_pin(request):
     return ok() if pin_ok(request) else fail("Wrong PIN", 403)
@@ -86,7 +137,7 @@ async def put_config(request):
         return fail("Wrong PIN", 403)
     body = await request.json()
     cfg = cfg_of(request)
-    for key in ("home_name", "units", "clock_24h", "night", "location", "voice", "auto_update", "frame"):
+    for key in ("home_name", "units", "clock_24h", "night", "location", "voice", "auto_update", "frame", "phone_access"):
         if key in body:
             cfg[key] = body[key]
     if "people" in body:
@@ -587,14 +638,19 @@ def make_app():
 
 def main():
     parser = argparse.ArgumentParser(description="Smart Display server")
-    parser.add_argument("--host", default=os.environ.get("SMARTDISPLAY_HOST", "127.0.0.1"),
-                        help="127.0.0.1 = only this computer (default); 0.0.0.0 = also phones on your Wi-Fi")
+    parser.add_argument("--host", default=os.environ.get("SMARTDISPLAY_HOST"),
+                        help="127.0.0.1 = only this computer; 0.0.0.0 = also phones on your Wi-Fi "
+                             "(default: Setup → Phones decides)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("SMARTDISPLAY_PORT", 8765)))
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
     log.info("Data folder: %s", store.DATA_DIR)
-    web.run_app(make_app(), host=args.host, port=args.port, print=None)
+    app = make_app()
+    host = args.host or ("0.0.0.0" if app["cfg"].get("phone_access") else "127.0.0.1")
+    app["listen"] = (host, args.port)
+    log.info("Listening on %s:%s", host, args.port)
+    web.run_app(app, host=host, port=args.port, print=None)
 
 
 if __name__ == "__main__":

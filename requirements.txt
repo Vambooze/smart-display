@@ -5,3 +5,4 @@ icalendar>=6.0
 recurring-ical-events>=3.3
 vosk>=0.3.45
 piper-tts>=1.2
+qrcode>=7.4

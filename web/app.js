@@ -483,6 +483,8 @@ async function renderSetup() {
       <div class="field"><label>Night brightness</label><select id="s-nbri">${[0, .1, .25, .5, 1].map(v => `<option value="${v}">${v === 1 ? "Don't dim" : v === 0 ? "Screen off" : v * 100 + "%"}</option>`).join("")}</select></div></div>
   </div><div class="modal-actions"><button class="btn primary" id="s-save">Save</button></div></div>
 
+  <div class="card setup-card"><h3>Phone app</h3><div id="phone-setup"></div></div>
+
   <div class="card setup-card"><h3>Devices</h3><div id="integ-setup"></div></div>
 
   <div class="card setup-card" data-integ="aidot"><h3>AiDot (Linkind)</h3><div id="aidot-setup"></div></div>
@@ -581,6 +583,7 @@ async function renderSetup() {
     } catch (e) { toast(e.message, true); }
   };
   renderIntegSetup();
+  renderPhoneSetup();
   renderUpdateSetup();
   renderFrameSetup();
   renderVoiceSetup($("#voice-setup"));
@@ -1235,6 +1238,38 @@ async function renderHub(id) {
   $('[data-a="forget"]', card)?.addEventListener("click", e => act(e.target, () => api(`/api/hub/${id}`, { method: "DELETE" })));
 }
 
+// ------------------------------------------------------------------ phone app (same app, opened from phones on the Wi-Fi)
+async function renderPhoneSetup() {
+  const box = $("#phone-setup"); if (!box) return;
+  let st;
+  try { st = (await api("/api/phone")).data; } catch (e) { box.innerHTML = `<div class="status bad">${esc(e.message)}</div>`; return; }
+  const restarting = st.wanted !== st.open && !st.env_override;
+  box.innerHTML = `<p class="help">Use the display from your phone: the same screens and controls, as an app on your home screen.
+      It works on your home Wi-Fi. Anyone on your Wi-Fi can then open it, so keep your Wi-Fi password private.</p>
+    <div class="row"><div class="field"><label>Phones on the Wi-Fi</label><select id="ph-on"><option value="0">Off</option><option value="1" ${st.wanted ? "selected" : ""}>On</option></select></div>
+      <button class="btn primary" id="ph-save">Save</button></div>
+    ${st.open && st.urls.length ? `<div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin-top:16px">
+        <div style="background:#fff;padding:10px;border-radius:14px;width:180px;height:180px" class="qr">${st.qr}</div>
+        <div><div class="status good">✓ On. Scan the code with your phone's camera, or open:</div>
+          ${st.urls.map(u => `<div style="font-size:22px;margin:4px 0">${esc(u)}</div>`).join("")}
+          <p class="help" style="margin-top:10px">Then add it to your home screen: on iPhone tap Share → <b>Add to Home Screen</b>; on Android tap ⋮ → <b>Add to Home screen</b> (or Install app).</p></div></div>`
+      : st.open ? `<div class="status bad">Phone access is on, but this computer's Wi-Fi address couldn't be found.</div>`
+      : restarting ? `<div class="status">Restart needed to apply. <button class="btn sm" id="ph-restart">Restart now</button></div>` : ""}`;
+  const svg = $(".qr svg", box); if (svg) { svg.setAttribute("width", "160"); svg.setAttribute("height", "160"); }
+  const restart = async () => {
+    toast("Restarting…");
+    await api("/api/phone/restart", { method: "POST" }).catch(() => {});
+    waitForRestart();
+  };
+  $("#ph-save").onclick = async () => {
+    const on = $("#ph-on").value === "1";
+    try { await api("/api/config", { method: "PUT", body: { phone_access: on } }); S.cfg.phone_access = on; } catch (e) { return toast(e.message, true); }
+    if (on !== st.open && !st.env_override) return restart();
+    renderPhoneSetup();
+  };
+  $("#ph-restart")?.addEventListener("click", restart);
+}
+
 let onModalClose = null;
 function openModal(html, onClose) {
   if (onModalClose) { const f = onModalClose; onModalClose = null; f(); }
@@ -1251,7 +1286,7 @@ $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeM
 const OSK_ROWS = [["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "⌫"], ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"], ["a", "s", "d", "f", "g", "h", "j", "k", "l", "'"],
   ["⇧", "z", "x", "c", "v", "b", "n", "m", ",", ".", "?"], ["@", "/", ":", "-", " ", "_", ".com", "Done"]];
 let oskShift = false, oskTarget = null;
-const useOsk = () => window.matchMedia("(any-pointer: coarse)").matches && localStorage.getItem("osk") !== "off";
+const useOsk = () => window.matchMedia("(any-pointer: coarse) and (min-width: 900px)").matches && localStorage.getItem("osk") !== "off";  // phones use their own keyboard
 function buildOsk() {
   const k = $("#osk"); k.innerHTML = "";
   OSK_ROWS.forEach(row => {
