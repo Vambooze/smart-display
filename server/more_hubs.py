@@ -231,7 +231,11 @@ class WizHub(Hub):
 
     async def _scan(self):
         from pywizlight import discovery, wizlight
-        found = await discovery.discover_lights(wait_time=3)
+        try:
+            found = await discovery.discover_lights(wait_time=3)
+        except OSError as exc:   # e.g. another program holds the discovery port; known bulbs still work
+            log.info("WiZ discovery failed: %r", exc)
+            found = []
         for b in found:
             self.bulbs.setdefault(b.ip, b)
         for ip in self.settings.get("known", []):   # bulbs seen before, in case a broadcast is missed
@@ -250,6 +254,8 @@ class WizHub(Hub):
         for i, (ip, bulb) in enumerate(sorted(self.bulbs.items())):
             try:
                 st = await asyncio.wait_for(bulb.updateState(), 4)
+                if isinstance(st, list):   # newer pywizlight returns one state per light in the fixture
+                    st = st[0]
                 bri = st.get_brightness()
                 tiles.append(self.tile(ip, names.get(ip) or f"WiZ light {i + 1}", "light", st.get_state(),
                                        round(bri / 255 * 100) if bri is not None else 100))
@@ -304,7 +310,7 @@ class MerossHub(Hub):
             await self._connect()
         tiles = []
         for dev in self.manager.find_devices():
-            online = str(getattr(dev, "online_status", "ONLINE")).endswith("ONLINE")
+            online = getattr(getattr(dev, "online_status", None), "name", "ONLINE") == "ONLINE"
             try:
                 if online:
                     await dev.async_update()

@@ -20,8 +20,10 @@ from the screen, no sign-in needed.
   or show that person. Swipe left or right to change month. **+ Add event** works by touch,
   with a built-in on-screen keyboard.
 - **Devices are add-ons**: in Setup → Devices, search for your brand (AiDot/Linkind, Kasa/Tapo,
-  Philips Hue, Hubspace, Blink) and tap **Add**. The display downloads what that brand needs in the
+  Philips Hue, Hubspace, Blink, WiZ, Govee, LIFX, Meross, Belkin Wemo, Shelly) and tap **Add**. The display downloads what that brand needs in the
   background, then shows its sign-in card. Only added brands appear on the Home screen.
+  WiZ and Wemo are found on your Wi-Fi automatically; Govee needs its free API key, LIFX an access
+  token, Meross your app sign-in, and Shelly the devices' IP addresses.
 - **Home**: every AiDot light, every Hue room and light, every Hubspace light, plug, switch and fan, and every
   Kasa plug or strip outlet. Tap to switch on or off; slide to dim (or set fan speed).
 - **Cameras**: Blink camera snapshots and battery, tap one for live video, arm or disarm,
