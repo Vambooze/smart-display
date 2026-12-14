@@ -1,11 +1,7 @@
+# Core only. Device brands (Kasa, Hue, AiDot, Hubspace, Blink) are add-ons: Setup → Devices
+# installs each brand's library when it is added (see server/integrations.py).
 aiohttp>=3.9
 icalendar>=6.0
 recurring-ical-events>=3.3
-python-kasa>=0.10
-blinkpy>=0.25.7
-av>=12
-Pillow>=10
-aioafero>=9.0
 vosk>=0.3.45
 piper-tts>=1.2
-python-aidot>=0.3.50

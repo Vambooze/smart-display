@@ -1,24 +1,32 @@
 """One place that lists and controls every brand's devices (used by the screen and by voice)."""
 import asyncio
 
+from . import integrations
 from .hue_hub import HueError
 
 
 async def list_all(app):
+    """Tiles for every brand that was added in Setup → Devices."""
     cfg = app["cfg"]
-    kasa_task = asyncio.ensure_future(app["kasa"].list(cfg))
-    hue_tiles, hue_err = [], None
-    try:
-        hue_tiles = await app["hue"].list(app["http"], cfg)
-    except Exception as exc:  # noqa: BLE001
-        hue_err = f"Can't reach the Hue Bridge ({exc})"
-    kasa_tiles = await kasa_task
-    hs, ad = app["hubspace"], app["aidot"]
-    aidot_tiles = await ad.list()
-    errors = {"hue": hue_err, "kasa": app["kasa"].error,
-              "hubspace": hs.error if hs.state == "error" else None,
-              "aidot": ad.error}
-    return hue_tiles + aidot_tiles + hs.list() + kasa_tiles, errors
+    on = lambda i: integrations.is_on(app, i)  # noqa: E731
+    tiles, errors = [], {}
+    kasa_task = asyncio.ensure_future(app["kasa"].list(cfg)) if on("kasa") else None
+    if on("hue"):
+        try:
+            tiles += await app["hue"].list(app["http"], cfg)
+        except Exception as exc:  # noqa: BLE001
+            errors["hue"] = f"Can't reach the Hue Bridge ({exc})"
+    if on("aidot"):
+        tiles += await app["aidot"].list()
+        errors["aidot"] = app["aidot"].error
+    if on("hubspace"):
+        hs = app["hubspace"]
+        tiles += hs.list()
+        errors["hubspace"] = hs.error if hs.state == "error" else None
+    if kasa_task:
+        tiles += await kasa_task
+        errors["kasa"] = app["kasa"].error
+    return tiles, errors
 
 
 async def set_one(app, dev_id, on=None, brightness=None):

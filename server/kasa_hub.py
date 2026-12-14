@@ -3,7 +3,12 @@ import asyncio
 import logging
 import time
 
-from kasa import Credentials, Discover, Module
+# The brand's library is an add-on, installed from Setup → Devices when the brand is added.
+try:
+    from kasa import Credentials, Discover, Module
+    AVAILABLE = True
+except ImportError:
+    AVAILABLE = False
 
 log = logging.getLogger("kasa")
 

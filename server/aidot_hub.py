@@ -6,8 +6,13 @@ import logging
 import os
 import time
 
-from aidot.client import AidotClient
-from aidot.exceptions import AidotUserOrPassIncorrect
+# The brand's library is an add-on, installed from Setup → Devices when the brand is added.
+try:
+    from aidot.client import AidotClient
+    from aidot.exceptions import AidotUserOrPassIncorrect
+    AVAILABLE = True
+except ImportError:
+    AVAILABLE = False
 
 from . import store
 

@@ -9,11 +9,16 @@ import threading
 import time
 import uuid
 
-import av
-from blinkpy import api
-from blinkpy.auth import Auth, BlinkTwoFARequiredError
-from blinkpy.blinkpy import Blink
-from blinkpy.helpers.util import json_load
+# The brand's library is an add-on, installed from Setup → Devices when the brand is added.
+try:
+    import av
+    from blinkpy import api
+    from blinkpy.auth import Auth, BlinkTwoFARequiredError
+    from blinkpy.blinkpy import Blink
+    from blinkpy.helpers.util import json_load
+    AVAILABLE = True
+except ImportError:
+    AVAILABLE = False
 
 from . import store
 

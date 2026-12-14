@@ -24,7 +24,9 @@ log = logging.getLogger("updater")
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERSION_FILE = os.path.join(APP_DIR, "VERSION")          # commit the files came from
 REPO_FILE = os.path.join(APP_DIR, "update_source.json")   # {"repo": "owner/name", "branch": "main"}
-TOKEN_FILE = os.path.join(store.DATA_DIR, "github_token.txt")  # only needed for a private repo
+TOKEN_FILE = os.path.join(store.DATA_DIR, "github_token.txt")
+FORCE_SEEN_FILE = os.path.join(store.DATA_DIR, "force_update_seen.txt")
+FORCE_EVERY = 5 * 60   # seconds between looks at FORCE_UPDATE in the repository  # only needed for a private repo
 RESTART_EXIT_CODE = 3   # the launcher (systemd / Windows) starts the server again
 KEEP = {".venv", ".git", "VERSION", "update_source.json"}
 
@@ -204,3 +206,36 @@ class Updater:
             if await self.check(app["http"]) and app["cfg"].get("auto_update", True):
                 await self.update(app["http"], app)
             await asyncio.sleep(3600)
+
+    async def watch_force(self, app):
+        """Force-push: when the number in the repository's FORCE_UPDATE file changes, every display
+        installs the newest version within a few minutes, even if automatic updates are off."""
+        await asyncio.sleep(45)
+        while True:
+            try:
+                await self._force_once(app)
+            except Exception as exc:  # noqa: BLE001
+                log.debug("Force-update check failed: %s", exc)
+            await asyncio.sleep(FORCE_EVERY)
+
+    async def _force_once(self, app):
+        repo, branch = source()
+        if not repo or self.state == "updating":
+            return
+        url = f"https://raw.githubusercontent.com/{repo}/{branch}/FORCE_UPDATE"
+        async with app["http"].get(url, headers=self._headers(), timeout=aiohttp.ClientTimeout(total=20)) as r:
+            if r.status != 200:
+                return
+            value = (await r.text()).strip()
+        try:
+            with open(FORCE_SEEN_FILE, encoding="utf-8") as f:
+                seen = f.read().strip()
+        except OSError:
+            seen = None
+        if value == seen:
+            return
+        log.info("Force update %s requested", value)
+        with open(FORCE_SEEN_FILE, "w", encoding="utf-8") as f:
+            f.write(value)
+        if await self.check(app["http"]):
+            await self.update(app["http"], app)

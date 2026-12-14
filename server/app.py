@@ -14,12 +14,8 @@ from aiohttp import web
 
 from . import calendars, store
 from . import devices as device_hub
-from . import extras, updater, voice
-from .blink_hub import BlinkHub
-from .aidot_hub import AidotHub
-from .hubspace_hub import HubspaceHub
-from .hue_hub import HueError, HueHub
-from .kasa_hub import KasaHub
+from . import extras, integrations, updater, voice
+from .hue_hub import HueError
 
 log = logging.getLogger("server")
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
@@ -557,33 +553,32 @@ async def blink_clip_video(request):
 
 async def _startup(app):
     app["http"] = aiohttp.ClientSession(trust_env=True)  # honours system proxy settings
-    asyncio.ensure_future(app["blink"].resume(app["http"]))
-    asyncio.ensure_future(app["kasa"].discover(app["cfg"], force=True))
-    asyncio.ensure_future(app["hubspace"].resume(app["http"]))
-    asyncio.ensure_future(app["aidot"].resume(app["http"]))
+    for integ_id in integrations.enabled(app["cfg"]):
+        integrations.start(app, integ_id)
     app["update_task"] = asyncio.ensure_future(app["updater"].nightly(app))
-    app["blink"].prune_cache()
+    app["force_task"] = asyncio.ensure_future(app["updater"].watch_force(app))
 
 
 async def _cleanup(app):
-    for sess in list(app["blink"].live.values()):
-        await sess.stop()
-    await app["hubspace"].logout(forget=False)
-    await app["aidot"].logout(forget=False)
+    if integrations.available("blink"):
+        for sess in list(app["blink"].live.values()):
+            await sess.stop()
+    for integ_id in ("hubspace", "aidot"):
+        if integrations.available(integ_id):
+            await app[integ_id].logout(forget=False)
     await app["http"].close()
 
 
 def make_app():
     app = web.Application(middlewares=[errors])
     app["cfg"] = store.load_config()
-    app["kasa"], app["hue"], app["blink"] = KasaHub(), HueHub(), BlinkHub()
-    app["hubspace"] = HubspaceHub()
-    app["aidot"] = AidotHub()
+    integrations.migrate(app["cfg"])
     app["updater"] = updater.Updater()
     app["clips"] = {}
     app.add_routes(routes)
     voice.setup_routes(app)
     extras.setup_routes(app)
+    integrations.setup_routes(app)
     app.router.add_static("/static/", WEB_DIR)
     app.on_startup.append(_startup)
     app.on_cleanup.append(_cleanup)

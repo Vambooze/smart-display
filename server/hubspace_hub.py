@@ -4,9 +4,14 @@ import json
 import logging
 import os
 
-from aioafero.errors import InvalidAuth, OTPRequired
-from aioafero.v1.auth import AferoAuth
-from aioafero.v1 import AferoBridgeV1
+# The brand's library is an add-on, installed from Setup → Devices when the brand is added.
+try:
+    from aioafero.errors import InvalidAuth, OTPRequired
+    from aioafero.v1.auth import AferoAuth
+    from aioafero.v1 import AferoBridgeV1
+    AVAILABLE = True
+except ImportError:
+    AVAILABLE = False
 
 from . import store
 

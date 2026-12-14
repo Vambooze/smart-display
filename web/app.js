@@ -315,11 +315,11 @@ function renderDevices() {
     const g = h(`<div class="group"><h3>${label}</h3><div class="tiles"></div></div>`);
     list.forEach(d => $(".tiles", g).appendChild(tile(d))); box.appendChild(g);
   }
-  if (!S.devices.length) box.appendChild(h(`<div class="empty">No devices found yet. Kasa plugs are found automatically on your Wi-Fi; Hue and Hubspace are connected in Setup.</div>`));
+  if (!S.devices.length) box.appendChild(h(`<div class="empty">${S.integ.length ? "No devices found yet. Finish signing in to your brands in Setup → Devices." : "No device brands added yet. Go to Setup → Devices and search for your brand (AiDot, Kasa, Hue, Hubspace, Blink…)."}</div>`));
   const quick = $("#quick-devices .tiles"); quick.innerHTML = "";
   const q = S.devices.filter(d => d.kind === "room").concat(S.devices.filter(d => d.brand !== "Hue")).slice(0, 6);
   q.forEach(d => { const t = tile(d); $("input", t)?.remove(); quick.appendChild(t); });
-  if (!q.length) quick.appendChild(h(`<div class="empty">Your rooms and plugs will show here.</div>`));
+  if (!q.length) quick.appendChild(h(`<div class="empty">${S.integ.length ? "Your rooms and plugs will show here." : "Add your device brands in Setup → Devices."}</div>`));
 }
 
 // ------------------------------------------------------------------ lists
@@ -450,6 +450,7 @@ const requirePin = () => Promise.resolve(true);
 
 // ------------------------------------------------------------------ setup
 async function renderSetup() {
+  renderIntegSetup.shown = [];
   const body = $("#setup-body");
   if (!(await requirePin())) { show("today"); return; }
   const cfg = JSON.parse(JSON.stringify(S.cfg));
@@ -481,7 +482,12 @@ async function renderSetup() {
       <div class="field"><label>Night brightness</label><select id="s-nbri">${[0, .1, .25, .5, 1].map(v => `<option value="${v}">${v === 1 ? "Don't dim" : v === 0 ? "Screen off" : v * 100 + "%"}</option>`).join("")}</select></div></div>
   </div><div class="modal-actions"><button class="btn primary" id="s-save">Save</button></div></div>
 
-  <div class="card setup-card"><h3>Philips Hue</h3>
+  <div class="card setup-card"><h3>Devices</h3><div id="integ-setup"></div></div>
+
+  <div class="card setup-card" data-integ="aidot"><h3>AiDot (Linkind)</h3><div id="aidot-setup"></div></div>
+  <div class="card setup-card" data-integ="hubspace"><h3>Hubspace</h3><div id="hubspace-setup"></div></div>
+  <div class="card setup-card" data-integ="blink"><h3>Blink</h3><div id="blink-setup"></div></div>
+  <div class="card setup-card" data-integ="hue"><h3>Philips Hue</h3>
     <div class="status ${cfg.hue.paired ? "good" : ""}">${cfg.hue.paired ? `Connected to the bridge at ${esc(cfg.hue.bridge_ip)}` : "Not connected"}</div>
     ${cfg.hue.paired ? `<button class="btn" id="hue-forget">Disconnect</button>` : `
       <p class="help">Press the round button on top of the Hue Bridge, then tap Pair within 30 seconds.</p>
@@ -489,7 +495,7 @@ async function renderSetup() {
       <button class="btn" id="hue-find">Find</button><button class="btn primary" id="hue-pair">Pair</button></div>`}
   </div>
 
-  <div class="card setup-card"><h3>Kasa</h3>
+  <div class="card setup-card" data-integ="kasa"><h3>Kasa / Tapo</h3>
     <p class="help">Kasa plugs on your Wi-Fi are found automatically. Newer models also need your TP-Link / Kasa app sign-in.</p>
     <div class="row"><div class="field"><label>Kasa app email</label><input id="kasa-user" type="email" value="${esc(cfg.kasa.username)}"></div>
       <div class="field"><label>Kasa app password</label><input id="kasa-pass" type="password" placeholder="${cfg.kasa.has_password ? "•••• (saved)" : ""}"></div></div>
@@ -501,11 +507,7 @@ async function renderSetup() {
 
   <div class="card setup-card"><h3>Voice</h3><div id="voice-setup"></div></div>
 
-  <div class="card setup-card"><h3>AiDot (Linkind)</h3><div id="aidot-setup"></div></div>
 
-  <div class="card setup-card"><h3>Hubspace</h3><div id="hubspace-setup"></div></div>
-
-  <div class="card setup-card"><h3>Blink</h3><div id="blink-setup"></div></div>
   <p class="muted">Data folder on this computer holds settings, events and Blink sign-in.</p>`;
 
   // people
@@ -575,9 +577,7 @@ async function renderSetup() {
       toast(`Found ${n} Kasa device${n === 1 ? "" : "s"}`); loadDevices();
     } catch (e) { toast(e.message, true); }
   };
-  renderBlinkSetup();
-  renderHubspaceSetup();
-  renderAidotSetup();
+  renderIntegSetup();
   renderUpdateSetup();
   renderFrameSetup();
   renderVoiceSetup($("#voice-setup"));
@@ -1141,6 +1141,55 @@ function renderFrameSetup() {
   };
 }
 
+
+// ------------------------------------------------------------------ device brands (add-ons)
+S.integ = [];
+async function loadInteg() {
+  try { S.integ = (await api("/api/integrations")).enabled || []; } catch (_) { /* offline */ }
+  $('#nav [data-view="cameras"]').classList.toggle("hidden", !S.integ.includes("blink"));
+}
+async function renderIntegSetup(query) {
+  const box = $("#integ-setup"); if (!box) return;
+  if (query === undefined) {
+    box.innerHTML = `<p class="help">Search for the brand of your lights, plugs or cameras and tap <b>Add</b>. The display downloads what it needs in the background; then sign in below.</p>
+      <div class="list-add"><input id="integ-q" type="text" placeholder="Search brands: AiDot, Kasa, Hue, Hubspace, Blink…"></div>
+      <div id="integ-results"></div>`;
+    $("#integ-q").oninput = () => renderIntegSetup($("#integ-q").value);
+    query = "";
+  }
+  let r;
+  try { r = await api(`/api/integrations?q=${encodeURIComponent(query)}`); } catch (e) { return toast(e.message, true); }
+  if ($("#integ-q") && $("#integ-q").value !== query) return;   // a newer search is running
+  S.integ = r.enabled; loadInteg();
+  const res = $("#integ-results"); res.innerHTML = "";
+  if (!r.data.length) res.appendChild(h(`<div class="empty">"${esc(query)}" isn't supported yet. Ask Claude to add it, and it will arrive with the next update.</div>`));
+  for (const it of r.data) {
+    const btn = it.state === "added" ? `<button class="btn sm" data-rm="${it.id}">Remove</button>`
+      : it.state === "installing" ? `<button class="btn sm" disabled>Installing…</button>`
+      : `<button class="btn sm primary" data-add="${it.id}">${it.state === "error" ? "Try again" : "Add"}</button>`;
+    res.appendChild(h(`<div class="li"><div class="nm">${esc(it.name)}<div class="muted" style="font-size:15px">${esc(it.what)}${it.state === "added" ? " · <span style='color:var(--ok)'>Added</span>" : ""}${it.message ? ` · <span style="color:${it.state === "error" ? "#ff8a8a" : "var(--muted)"}">${esc(it.message)}</span>` : ""}</div></div>${btn}</div>`));
+  }
+  $$("[data-add]", res).forEach(b => b.onclick = async () => {
+    try { await api(`/api/integrations/${b.dataset.add}`, { method: "POST" }); } catch (e) { return toast(e.message, true); }
+    renderIntegSetup($("#integ-q")?.value || "");
+  });
+  $$("[data-rm]", res).forEach(b => b.onclick = async () => {
+    await api(`/api/integrations/${b.dataset.rm}`, { method: "DELETE" }).catch(e => toast(e.message, true));
+    renderIntegSetup($("#integ-q")?.value || ""); loadDevices();
+  });
+  // show the sign-in cards of the brands that were added
+  $$("[data-integ]").forEach(c => c.classList.toggle("hidden", !S.integ.includes(c.dataset.integ)));
+  const was = renderIntegSetup.shown || [];
+  if (S.integ.includes("blink") && !was.includes("blink")) renderBlinkSetup();
+  if (S.integ.includes("hubspace") && !was.includes("hubspace")) renderHubspaceSetup();
+  if (S.integ.includes("aidot") && !was.includes("aidot")) renderAidotSetup();
+  if (S.integ.some(i => !was.includes(i))) loadDevices();
+  renderIntegSetup.shown = S.integ.slice();
+  clearTimeout(renderIntegSetup.poll);
+  if (r.data.some(it => it.state === "installing") && S.view === "setup")
+    renderIntegSetup.poll = setTimeout(() => renderIntegSetup($("#integ-q")?.value || ""), 2000);
+}
+
 let onModalClose = null;
 function openModal(html, onClose) {
   if (onModalClose) { const f = onModalClose; onModalClose = null; f(); }
@@ -1279,7 +1328,7 @@ async function boot() {
   try { S.cfg = (await api("/api/config")).data; }
   catch (e) { document.body.innerHTML = `<div style="padding:40px;font-size:22px">Can't reach the display server. It may still be starting… (${esc(e.message)})</div>`; setTimeout(() => location.reload(), 5000); return; }
   document.title = S.cfg.home_name;
-  applyIcons(); document.body.classList.add("v-today");
+  applyIcons(); document.body.classList.add("v-today"); loadInteg();
   renderPeopleFilter(); tick(); setInterval(tick, 1000);
   loadTimers(); setInterval(loadTimers, 10e3);
   loadMeals(); loadNotes(); loadPhotos(); loadLists();
