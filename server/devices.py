@@ -5,6 +5,9 @@ from . import integrations
 from .hue_hub import HueError
 
 
+LAST_NAMES = []   # device names from the last listing, used as hints for speech recognition
+
+
 async def list_all(app):
     """Tiles for every brand that was added in Setup → Devices."""
     cfg = app["cfg"]
@@ -30,6 +33,7 @@ async def list_all(app):
     if kasa_task:
         tiles += await kasa_task
         errors["kasa"] = app["kasa"].error
+    LAST_NAMES[:] = [t["name"] for t in tiles]
     return tiles, errors
 
 

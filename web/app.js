@@ -761,7 +761,7 @@ function bubble(heard, reply, linger) {
 async function onVoice(m) {
   S.lastTouch = Date.now(); S.wakeUntil = Date.now() + 60e3; tick();
   if (m.type === "unavailable") { V.noRetry = true; $("#mic").classList.add("off"); toast(m.message, true); return; }
-  if (m.type === "wake") { $("#mic").classList.add("listening"); bubble("", "", 9000); chime(); }
+  if (m.type === "wake") { $("#mic").classList.add("listening"); bubble("", S.cfg.voice?.wake === "jarvis" ? `At your service${S.cfg.voice.title === "" ? "" : ", " + (S.cfg.voice.title || "sir")}.` : "", 9000); chime(); }
   if (m.type === "partial") bubble(m.text, undefined, 9000);
   if (m.type === "sleep") bubble(undefined, undefined, 10);
   if (m.type === "heard") bubble(m.text, "…", 15000);
@@ -803,7 +803,7 @@ $("#mic").onclick = () => {
 };
 
 async function renderVoiceSetup(box) {
-  const vc = Object.assign({ enabled: false, wake: "computer", speak: true }, S.cfg.voice || {});
+  const vc = Object.assign({ enabled: false, wake: "computer", speak: true, accuracy: "better", title: "sir" }, S.cfg.voice || {});
   let st;
   try { st = (await api("/api/voice/status")).data; } catch (e) { box.innerHTML = `<div class="status bad">${esc(e.message)}</div>`; return; }
   const ready = st.models.speech_to_text;
@@ -815,7 +815,12 @@ async function renderVoiceSetup(box) {
     <div class="row" style="margin-top:12px"><div class="field"><label>Voice commands</label><select id="v-on"><option value="1">On</option><option value="0">Off</option></select></div>
       <div class="field"><label>Wake word</label><select id="v-wake">${st.wakes.map(w => `<option>${esc(w)}</option>`).join("")}</select></div>
       <div class="field"><label>Spoken replies</label><select id="v-speak"><option value="1">On</option><option value="0">Off (text only)</option></select></div>
+      </div>
+    <div class="row" style="margin-top:12px"><div class="field"><label>Speech recognition</label><select id="v-acc">
+        <option value="basic">Standard (fastest)</option><option value="better">Better: Whisper (recommended)</option><option value="best">Best: bigger Whisper model (slower on old laptops)</option></select></div>
+      <div class="field" id="v-title-f"><label>Jarvis calls you</label><select id="v-title"><option value="sir">Sir</option><option value="ma'am">Ma'am</option><option value="">Nothing</option></select></div>
       <button class="btn primary" id="v-save">Save</button></div>
+    <div class="status" id="v-extra"></div>
     <div class="field" style="margin-top:12px"><label>Microphone test: talk and watch the bar</label><div style="height:16px;background:var(--card2);border-radius:8px;overflow:hidden"><div id="v-level" style="height:100%;width:0;background:var(--ok);transition:width .1s"></div></div>
       <div class="muted" id="v-state" style="margin-top:6px"></div></div>
     ${vc.wake === "alexa" ? `<p class="help">Tip: if you also have an Echo nearby, pick a different wake word so both don't answer.</p>` : ""}`;
@@ -828,14 +833,30 @@ async function renderVoiceSetup(box) {
       : `Listening for "${vc.wake}".`;
   }, 150);
   $("#v-on").value = vc.enabled ? "1" : "0"; $("#v-wake").value = vc.wake; $("#v-speak").value = vc.speak === false ? "0" : "1";
+  $("#v-acc").value = vc.accuracy; $("#v-title").value = vc.title ?? "sir";
+  const showTitle = () => $("#v-title-f").classList.toggle("hidden", $("#v-wake").value !== "jarvis");
+  $("#v-wake").onchange = showTitle; showTitle();
+  const needs = (acc, wake) => [...(acc !== "basic" && !st.models.whisper[acc] ? [acc] : []), ...(wake === "jarvis" && !st.models.jarvis_voice ? ["jarvis"] : [])];
+  const missing = needs(vc.accuracy, vc.wake);
+  $("#v-extra").innerHTML = st.status === "downloading" ? esc(st.message)
+    : !ready ? "" : missing.length ? `Still to download: ${missing.map(m => m === "jarvis" ? "the Jarvis voice" : "Whisper").join(" and ")}. <button class="btn sm" id="v-dl2">Download now</button>`
+    : `<span style="color:var(--ok)">✓ ${vc.accuracy === "basic" ? "Standard recognition" : "Whisper recognition"}${vc.wake === "jarvis" ? " · Jarvis voice" : ""} ready</span>`;
+  const fetchModels = async (what) => {
+    await api("/api/voice/download", { method: "POST", body: { what } }); toast("Downloading in the background… this can take a few minutes");
+    const poll = setInterval(async () => { const s2 = (await api("/api/voice/status")).data; if (s2.status !== "downloading") { clearInterval(poll); renderVoiceSetup(box); stopVoice(); startVoice(); if (s2.status === "error") toast(s2.message, true); } else if ($("#v-extra")) $("#v-extra").textContent = s2.message; }, 3000);
+  };
+  $("#v-dl2")?.addEventListener("click", () => fetchModels(missing));
   $("#v-dl")?.addEventListener("click", async () => {
-    await api("/api/voice/download", { method: "POST" }); toast("Downloading… this takes a few minutes");
+    await api("/api/voice/download", { method: "POST", body: { what: ["base", ...needs(vc.accuracy, vc.wake)] } }); toast("Downloading… this takes a few minutes");
     const poll = setInterval(async () => { const s2 = (await api("/api/voice/status")).data; if (s2.status !== "downloading") { clearInterval(poll); renderVoiceSetup(box); stopVoice(); startVoice(); } else $(".status", box).textContent = s2.message; }, 3000);
   });
   $("#v-save").onclick = async () => {
-    const voiceCfg = { enabled: $("#v-on").value === "1", wake: $("#v-wake").value, speak: $("#v-speak").value === "1" };
+    const voiceCfg = { enabled: $("#v-on").value === "1", wake: $("#v-wake").value, speak: $("#v-speak").value === "1",
+      accuracy: $("#v-acc").value, title: $("#v-title").value };
     try {
       S.cfg = (await api("/api/config", { method: "PUT", body: { voice: voiceCfg } })).data; toast("Saved");
+      const want = ready ? needs(voiceCfg.accuracy, voiceCfg.wake) : [];
+      if (want.length) return fetchModels(want);
       stopVoice(); startVoice(); renderVoiceSetup(box);
     } catch (e) { toast(e.message, true); }
   };
