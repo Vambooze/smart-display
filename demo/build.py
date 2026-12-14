@@ -13,6 +13,7 @@ css = read(WEB, "style.css") + """
 #demo-bar button { background: none; border: 0; text-decoration: underline; color: inherit; font-size: 13px; padding: 0 4px; }
 body { padding-top: 24px; }
 """
+html = "\n".join(l for l in html.split("\n") if "/static/manifest" not in l and "apple-touch-icon" not in l)
 html = html.replace('<link rel="icon" href="/static/icon.png">', f'<link rel="icon" href="{icon}">')
 html = html.replace('<link rel="stylesheet" href="/static/style.css">', f"<style>{css}</style>")
 html = html.replace('src="/static/icon.png"', f'src="{icon}"')
