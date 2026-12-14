@@ -19,6 +19,9 @@ from the screen, no sign-in needed.
 - **Calendar**: month and week views, one color per person. Tap a name at the top to hide
   or show that person. Swipe left or right to change month. **+ Add event** works by touch,
   with a built-in on-screen keyboard.
+- **Devices are add-ons**: in Setup → Devices, search for your brand (AiDot/Linkind, Kasa/Tapo,
+  Philips Hue, Hubspace, Blink) and tap **Add**. The display downloads what that brand needs in the
+  background, then shows its sign-in card. Only added brands appear on the Home screen.
 - **Home**: every AiDot light, every Hue room and light, every Hubspace light, plug, switch and fan, and every
   Kasa plug or strip outlet. Tap to switch on or off; slide to dim (or set fan speed).
 - **Cameras**: Blink camera snapshots and battery, tap one for live video, arm or disarm,
@@ -80,6 +83,14 @@ The display updates itself from GitHub (`update_source.json` names the repositor
 at start-up and every hour, installs any new version, and restarts. Settings and
 sign-ins are in the data folder and are never touched. Setup → Updates shows the installed
 version, has **Check for updates**, and takes a read-only token if the repository is private.
+**Force an update to every display:** change the number in the `FORCE_UPDATE` file in the
+repository and push. Displays look at that file every 5 minutes and install the newest version
+right away when it changes, even if automatic updates are turned off.
+
+**Roll back:** the branch `backup/v2` holds the version from before device add-ons. To go back,
+put that version on `main` (for example `git checkout backup/v2 -- . && git commit`), push, and
+bump `FORCE_UPDATE`.
+
 If the app folder is a git clone, updates use `git pull --ff-only` instead, so local edits are never overwritten.
 
 ## Use it from phones too (optional)

@@ -278,3 +278,4 @@ body.osk-open #modal { padding-top: 10px; }
 @keyframes ring { 0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, .7); transform: rotate(0); } 25% { transform: rotate(-8deg); } 75% { transform: rotate(8deg); } 50% { box-shadow: 0 0 0 50px rgba(239, 68, 68, 0); } }
 #a-title { font-size: 52px; font-weight: 600; }
 #alarm .a-hint { font-size: 22px; opacity: .8; }
+#integ-results .li { margin-bottom: 8px; }

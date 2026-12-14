@@ -144,7 +144,9 @@ async def add(request):
     integ_id = request.match_info["id"]
     if integ_id not in BY_ID:
         return web.json_response({"ok": False, "error": "That brand isn't supported yet."}, status=404)
-    if request.app["installer"].status.get(integ_id, {}).get("state") != "installing":
+    installer = request.app["installer"]
+    if installer.status.get(integ_id, {}).get("state") != "installing":
+        installer.status[integ_id] = {"state": "installing", "message": "Starting…"}
         asyncio.ensure_future(request.app["installer"].add(request.app, integ_id))
     return web.json_response({"ok": True})
 
