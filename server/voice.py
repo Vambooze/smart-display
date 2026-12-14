@@ -459,7 +459,9 @@ def setup_routes(app):
             log.info("Fetching voice upgrades: %s", want)
             await asyncio.sleep(30)
             await app["voice"].download(tuple(want))
-    app.on_startup.append(lambda a: asyncio.ensure_future(fetch_upgrades(a)) and None)
+    async def start_upgrades(app):
+        asyncio.ensure_future(fetch_upgrades(app))
+    app.on_startup.append(start_upgrades)
     app.router.add_get("/api/voice/ws", websocket)
     app.router.add_get("/api/voice/status", status)
     app.router.add_post("/api/voice/download", download)
