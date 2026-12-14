@@ -29,6 +29,11 @@ RESTART_EXIT_CODE = 3   # the launcher (systemd / Windows) starts the server aga
 KEEP = {".venv", ".git", "VERSION", "update_source.json"}
 
 
+def is_dev_checkout():
+    """A git clone is someone's working copy: never overwrite it (use git pull there)."""
+    return os.path.isdir(os.path.join(APP_DIR, ".git"))
+
+
 def source():
     try:
         with open(REPO_FILE, encoding="utf-8") as f:
@@ -117,6 +122,9 @@ class Updater:
     async def update(self, session, app=None):
         """Download, install and restart. Returns only if something went wrong."""
         repo, _ = source()
+        if is_dev_checkout():
+            self.state, self.message = "error", "This copy is a git checkout. Update it with git pull instead."
+            return
         if not self.latest and not await self.check(session):
             if self.state != "available":
                 return
