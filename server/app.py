@@ -557,7 +557,7 @@ async def blink_clip_video(request):
 # --------------------------------------------------------------------------- app
 
 async def _startup(app):
-    app["http"] = aiohttp.ClientSession()
+    app["http"] = aiohttp.ClientSession(trust_env=True)  # honours system proxy settings
     asyncio.ensure_future(app["blink"].resume(app["http"]))
     asyncio.ensure_future(app["kasa"].discover(app["cfg"], force=True))
     asyncio.ensure_future(app["hubspace"].resume(app["http"]))
