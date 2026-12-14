@@ -128,8 +128,8 @@ h2 { margin: 0; font-size: 28px; font-weight: 600; }
 .wcol .ev .what { font-size: 16px; }
 
 /* ---------- Meals */
-#meal-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 12px; flex: 1; min-height: 0; }
-.mealday { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 16px 14px; display: flex; flex-direction: column; gap: 10px; text-align: left; min-height: 220px; }
+#meal-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 12px; align-items: start; }
+.mealday { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 16px 14px; display: flex; flex-direction: column; gap: 10px; text-align: left; min-height: 300px; }
 .mealday.today { border-color: transparent; background: linear-gradient(160deg, rgba(91, 140, 255, .28), rgba(139, 92, 246, .18)); }
 .mealday .wd { font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
 .mealday .dn { font-size: 30px; font-weight: 300; }

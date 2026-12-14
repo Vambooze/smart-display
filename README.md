@@ -6,7 +6,16 @@ from the screen, no sign-in needed. A PIN (optional) protects Setup and arming t
 
 ## What's on the screen
 
-- **Today**: what's coming up for everyone this week, the forecast, and quick controls.
+- **Today**: a big clock and greeting, what's coming up for everyone this week (what's
+  happening right now is highlighted), dinner tonight, how many groceries are left, the
+  forecast, family sticky notes, and quick controls. The background color follows the time of day.
+- **Timers**: tap the timer button (top right) or say "set a pizza timer for 12 minutes". Running
+  timers show at the top of every screen; when one finishes the screen flashes and beeps until tapped.
+- **Meals**: plan dinner for each day of the week. Tap a day to type a meal or pick a recent one.
+- **Family notes**: tap **+ Note** on Today (or say "leave a note that the dog was fed").
+- **Photo frame**: after a few idle minutes the screen becomes a slideshow with a big clock,
+  the weather and the next event. Add photos in Setup → Photo frame (or copy them into the
+  `photos` folder in the data folder). Tap anywhere to go back.
 - **Calendar**: month and week views, one color per person. Tap a name at the top to hide
   or show that person. Swipe left or right to change month. **+ Add event** works by touch,
   with a built-in on-screen keyboard.
@@ -19,7 +28,9 @@ from the screen, no sign-in needed. A PIN (optional) protects Setup and arming t
 - **Voice** (turn on in Setup): say the wake word ("computer" by default), then e.g.
   "add milk and eggs to the grocery list", "what's on the grocery list",
   "turn off the kitchen lights", "set the living room to fifty percent", "turn off all the lights",
-  "what's on Sam's calendar tomorrow", "what's next", "what's the weather", "show me the front door camera".
+  "what's on Sam's calendar tomorrow", "what's next", "what's the weather", "show me the front door camera",
+  "set a timer for ten minutes", "how much time is left", "cancel the timer", "what's for dinner",
+  "add tacos for dinner tomorrow", "leave a note that soccer is cancelled".
   Or tap the 🎤 button instead of saying the wake word. Speech is recognized on the laptop
   (Vosk) and answers are spoken by Piper; nothing is sent online or recorded. Arming cameras
   is screen-only on purpose.
@@ -69,6 +80,7 @@ The display updates itself from GitHub (`update_source.json` names the repositor
 at start-up and every night at 3 am, installs any new version, and restarts. Settings and
 sign-ins are in the data folder and are never touched. Setup → Updates shows the installed
 version, has **Check for updates**, and takes a read-only token if the repository is private.
+If the app folder is a git clone, updates use `git pull --ff-only` instead, so local edits are never overwritten.
 
 ## Use it from phones too (optional)
 

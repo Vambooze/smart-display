@@ -43,7 +43,15 @@ def source():
         return None, "main"
 
 
+def _git(*args):
+    return subprocess.run(["git", *args], cwd=APP_DIR, capture_output=True, text=True, timeout=120)
+
+
 def installed_version():
+    if is_dev_checkout():
+        r = _git("rev-parse", "HEAD")
+        if r.returncode == 0:
+            return r.stdout.strip()
     try:
         with open(VERSION_FILE, encoding="utf-8") as f:
             return f.read().strip()
@@ -123,8 +131,23 @@ class Updater:
         """Download, install and restart. Returns only if something went wrong."""
         repo, _ = source()
         if is_dev_checkout():
-            self.state, self.message = "error", "This copy is a git checkout. Update it with git pull instead."
-            return
+            # A git clone may hold someone's own edits: only fast-forward, never overwrite files.
+            loop = asyncio.get_running_loop()
+            before = installed_version()
+            r = await loop.run_in_executor(None, lambda: _git("pull", "--ff-only", "origin", source()[1]))
+            if r.returncode != 0:
+                self.state, self.message = "error", "Couldn't update this git copy: " + (r.stderr.strip().splitlines() or ["git pull failed"])[-1]
+                return
+            if installed_version() == before:
+                self.state, self.message = "up_to_date", "Up to date."
+                return
+            req = os.path.join(APP_DIR, "requirements.txt")
+            await loop.run_in_executor(None, lambda: subprocess.run(
+                [sys.executable, "-m", "pip", "install", "--quiet", "--upgrade", "-r", req]))
+            log.info("Pulled %s; restarting", installed_version()[:7])
+            self.message = "Restarting…"
+            await asyncio.sleep(1)
+            os._exit(RESTART_EXIT_CODE)
         if not self.latest and not await self.check(session):
             if self.state != "available":
                 return
