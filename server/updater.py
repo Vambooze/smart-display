@@ -1,6 +1,6 @@
 """Keeps the display up to date from its GitHub repository.
 
-Checks at start-up, every night at 3 am, and when "Check for updates" is tapped in Setup.
+Checks at start-up, every hour, and when "Check for updates" is tapped in Setup.
 A new version is downloaded, copied over the app folder (settings live elsewhere, in the data
 folder, and are never touched), its Python packages are installed, and the server restarts.
 """
@@ -197,13 +197,10 @@ class Updater:
             f.write(sha)
 
     async def nightly(self, app):
-        """Check on start-up, then every night at 3 am; install automatically if newer."""
+        """Check at start-up and then every hour; install automatically if newer.
+        (Named nightly for history: it used to run only at 3 am.)"""
         await asyncio.sleep(20)
         while True:
             if await self.check(app["http"]) and app["cfg"].get("auto_update", True):
                 await self.update(app["http"], app)
-            now = datetime.now()
-            nxt = (now + timedelta(days=1)).replace(hour=3, minute=0, second=0, microsecond=0)
-            if now.hour < 3:
-                nxt = now.replace(hour=3, minute=0, second=0, microsecond=0)
-            await asyncio.sleep((nxt - now).total_seconds())
+            await asyncio.sleep(3600)

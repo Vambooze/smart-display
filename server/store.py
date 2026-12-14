@@ -73,7 +73,7 @@ def public_config(cfg):
                    "has_password": bool(cfg["kasa"].get("password"))}
     out["hue"] = {"bridge_ip": cfg["hue"].get("bridge_ip", ""),
                   "paired": bool(cfg["hue"].get("username"))}
-    out["has_pin"] = bool(cfg.get("pin"))
+    out["has_pin"] = False
     out.pop("pin", None)
     return out
 

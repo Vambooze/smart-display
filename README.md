@@ -2,7 +2,7 @@
 
 Turns an old touchscreen laptop into an always-on family display: a shared calendar,
 weather, and controls for AiDot (Linkind) lights, Philips Hue lights, Hubspace lights/plugs/fans, Kasa plugs and Blink cameras. Anyone can use it
-from the screen, no sign-in needed. A PIN (optional) protects Setup and arming the cameras.
+from the screen, no sign-in needed.
 
 ## What's on the screen
 
@@ -34,7 +34,7 @@ from the screen, no sign-in needed. A PIN (optional) protects Setup and arming t
   Or tap the 🎤 button instead of saying the wake word. Speech is recognized on the laptop
   (Vosk) and answers are spoken by Piper; nothing is sent online or recorded. Arming cameras
   is screen-only on purpose.
-- **Setup**: people and calendar links, town for weather, night dimming, PIN, Hue pairing,
+- **Setup**: people and calendar links, town for weather, night dimming, photo frame, Hue pairing,
   AiDot, Hubspace, Kasa and Blink sign-in, voice, and updates.
 
 The screen dims at night (default 10 pm to 6:30 am; a tap wakes it for 2 minutes) and goes
@@ -77,7 +77,7 @@ Double-click **Install on Windows.bat**. It installs Python if needed, sets ever
 ## Updates
 
 The display updates itself from GitHub (`update_source.json` names the repository): it checks
-at start-up and every night at 3 am, installs any new version, and restarts. Settings and
+at start-up and every hour, installs any new version, and restarts. Settings and
 sign-ins are in the data folder and are never touched. Setup → Updates shows the installed
 version, has **Check for updates**, and takes a read-only token if the repository is private.
 If the app folder is a git clone, updates use `git pull --ff-only` instead, so local edits are never overwritten.
@@ -86,7 +86,7 @@ If the app folder is a git clone, updates use `git pull --ff-only` instead, so l
 
 By default only the laptop itself can open the display. To let phones on your Wi-Fi open
 `http://<laptop-ip>:8765`, add `Environment=SMARTDISPLAY_HOST=0.0.0.0` to
-`/etc/systemd/system/smartdisplay.service` and set a PIN in Setup first.
+`/etc/systemd/system/smartdisplay.service`. There is no PIN, so anyone on your Wi-Fi can then change settings.
 
 ## How it's built
 

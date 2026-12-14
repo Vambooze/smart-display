@@ -4,7 +4,6 @@ Run:  python -m server.app            (then open http://localhost:8765)
 """
 import argparse
 import asyncio
-import hmac
 import logging
 import os
 import time
@@ -45,8 +44,8 @@ def fail(message, status=400):
 
 
 def pin_ok(request):
-    pin = cfg_of(request).get("pin") or ""
-    return not pin or hmac.compare_digest(request.headers.get("X-PIN", ""), pin)
+    """The PIN lock was removed (Brandon, 2026-12): everyone in the house can use Setup."""
+    return True
 
 
 @web.middleware

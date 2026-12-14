@@ -445,26 +445,8 @@ async function loadClips() {
 }
 
 // ------------------------------------------------------------------ PIN
-function requirePin() {
-  if (!S.cfg.has_pin || (S.pin && Date.now() - S.pinAt < 5 * 60e3)) return Promise.resolve(true);
-  return new Promise(resolve => {
-    let entry = "";
-    openModal(`<h2 style="text-align:center">Enter PIN</h2><div class="pindots" id="pindots"></div>
-      <div class="pinpad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, "⌫", 0, "✓"].map(k => `<button data-k="${k}">${k}</button>`).join("")}</div>
-      <div class="modal-actions"><div class="grow"></div><button class="btn" data-act="close">Cancel</button></div>`, () => resolve(false));
-    const dots = $("#pindots");
-    $$(".pinpad button").forEach(b => b.onclick = async () => {
-      const k = b.dataset.k;
-      if (k === "⌫") entry = entry.slice(0, -1);
-      else if (k === "✓") {
-        S.pin = entry; S.pinAt = Date.now();
-        try { await api("/api/pin/check", { method: "POST" }); closeModal(true); resolve(true); }
-        catch (_) { S.pin = null; entry = ""; toast("Wrong PIN", true); }
-      } else if (entry.length < 8) entry += k;
-      dots.textContent = "•".repeat(entry.length);
-    });
-  });
-}
+// The PIN lock was removed: Setup and camera arming are open to everyone at the display.
+const requirePin = () => Promise.resolve(true);
 
 // ------------------------------------------------------------------ setup
 async function renderSetup() {
@@ -497,8 +479,6 @@ async function renderSetup() {
     <div class="row"><div class="field"><label>Dim screen from</label><input id="s-nstart" type="time" value="${esc(cfg.night.start)}"></div>
       <div class="field"><label>until</label><input id="s-nend" type="time" value="${esc(cfg.night.end)}"></div>
       <div class="field"><label>Night brightness</label><select id="s-nbri">${[0, .1, .25, .5, 1].map(v => `<option value="${v}">${v === 1 ? "Don't dim" : v === 0 ? "Screen off" : v * 100 + "%"}</option>`).join("")}</select></div></div>
-    <div class="row"><div class="field"><label>PIN for Setup and arming cameras (blank = no PIN)</label><input id="s-pin" type="password" inputmode="numeric" placeholder="${cfg.has_pin ? "•••• (unchanged)" : "No PIN"}"></div>
-      ${cfg.has_pin ? `<button class="btn" id="s-nopin">Remove PIN</button>` : ""}</div>
   </div><div class="modal-actions"><button class="btn primary" id="s-save">Save</button></div></div>
 
   <div class="card setup-card"><h3>Philips Hue</h3>
@@ -568,17 +548,13 @@ async function renderSetup() {
   const save = async (extra = {}) => {
     const body = { people: cfg.people, home_name: $("#s-home").value, location: cfg.location, units: $("#s-units").value,
       clock_24h: $("#s-clock").value === "1", night: { start: $("#s-nstart").value, end: $("#s-nend").value, brightness: +$("#s-nbri").value }, ...extra };
-    const pin = $("#s-pin").value.trim();
-    if (pin && !("pin" in extra)) body.pin = pin;
     try {
       S.cfg = (await api("/api/config", { method: "PUT", body })).data;
-      if (body.pin !== undefined) { S.pin = body.pin || null; S.pinAt = Date.now(); }
       toast("Saved"); renderPeopleFilter(); loadEvents(true); loadWeather(); renderSetup();
     } catch (e) { toast(e.message, true); }
   };
   $("#s-save").onclick = () => save();
   $("#add-person").insertAdjacentElement("afterend", h(`<button class="btn primary" style="margin-left:10px">Save people</button>`)).onclick = () => save();
-  $("#s-nopin")?.addEventListener("click", () => save({ pin: "" }));
 
   // hue
   $("#hue-forget")?.addEventListener("click", async () => { await api("/api/hue/forget", { method: "POST" }); S.cfg = (await api("/api/config")).data; renderSetup(); });
@@ -611,11 +587,11 @@ async function renderUpdateSetup(st) {
   const box = $("#update-setup"); if (!box) return;
   if (!st) { try { st = (await api("/api/update/status")).data; } catch (e) { box.innerHTML = `<div class="status bad">${esc(e.message)}</div>`; return; } }
   const auto = S.cfg.auto_update !== false;
-  box.innerHTML = `<p class="help">The display checks for a new version every night at 3 am and installs it by itself. Your settings and sign-ins are kept.</p>
+  box.innerHTML = `<p class="help">The display checks for a new version every hour and installs it by itself. Your settings and sign-ins are kept.</p>
     <div class="status ${st.state === "error" ? "bad" : st.state === "up_to_date" ? "good" : ""}">Installed version: ${esc(st.installed || "unknown")}${st.latest ? ` · Newest: ${esc(st.latest)}` : ""}${st.message ? ` · ${esc(st.message)}` : ""}</div>
     <div class="row"><button class="btn" id="up-check">Check for updates</button>
       ${st.state === "available" ? `<button class="btn primary" id="up-install">Install update now</button>` : ""}
-      <div class="field"><label>Automatic updates</label><select id="up-auto"><option value="1">On (nightly)</option><option value="0">Off</option></select></div></div>
+      <div class="field"><label>Automatic updates</label><select id="up-auto"><option value="1">On (hourly)</option><option value="0">Off</option></select></div></div>
     <details class="howto" ${st.state === "error" && /token|access/i.test(st.message) ? "open" : ""}><summary>Private repository? Add a read-only GitHub token</summary>
       <ol><li>On github.com: your picture → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token.</li>
       <li>Repository access: <b>Only select repositories</b> → ${esc(st.repo || "smart-display")}. Permissions: <b>Contents: Read-only</b>. Generate, then copy it.</li></ol>
