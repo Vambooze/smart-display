@@ -110,15 +110,17 @@ async function loadEvents(force = false) {
 function evRow(ev, opts = {}) {
   const p = person(ev.personId), s = parse(ev.start), e = parse(ev.end);
   const when = ev.allDay ? "All day" : opts.showEnd ? fmtRange(s, e) : fmtTime(s);
-  const row = h(`<div class="ev" style="--c:${esc(p.color)}"><div class="bar"></div><div class="when">${esc(when)}</div>
-    <div><div class="what">${esc(ev.title)}</div><div class="who">${esc(p.name)}${ev.location ? " · " + esc(ev.location) : ""}</div></div></div>`);
+  const now = new Date(), isNow = !ev.allDay && s <= now && e > now;
+  const row = h(`<div class="ev ${isNow ? "now" : ""}" style="--c:${esc(p.color)}"><div class="bar"></div><div class="when">${esc(when)}</div>
+    <div><div class="what">${esc(ev.title)}${isNow ? `<span class="badge">NOW</span>` : ""}</div><div class="who">${esc(p.name)}${ev.location ? " · " + esc(ev.location) : ""}</div></div></div>`);
   row.onclick = () => showEvent(ev);
   return row;
 }
 
 function renderToday() {
   if (!S.cfg) return;
-  const box = $("#today-agenda"); box.innerHTML = "<h3>Coming up</h3>";
+  const box = $("#today-agenda"); box.innerHTML = `<h3>Coming up<button class="more" id="agenda-add">+ Add event</button></h3>`;
+  $("#agenda-add").onclick = () => editEvent(null, new Date());
   const today = startOfDay(new Date()); let shown = 0;
   for (let i = 0; i < 7; i++) {
     const day = addDays(today, i);
@@ -129,8 +131,7 @@ function renderToday() {
     if (!evs.length) box.appendChild(h(`<div class="empty">Nothing planned</div>`));
     evs.forEach(ev => box.appendChild(evRow(ev, { showEnd: true }))); shown += evs.length;
   }
-  const add = h(`<button class="btn primary" style="margin-top:12px">+ Add event</button>`);
-  add.onclick = () => editEvent(null, new Date()); box.appendChild(add);
+  renderTonight();
 }
 
 function renderCalendar() {
@@ -255,12 +256,15 @@ function editEvent(ev, day) {
 
 // ------------------------------------------------------------------ weather
 const WMO = c => c === 0 ? "☀️" : c <= 2 ? "🌤️" : c === 3 ? "☁️" : c <= 48 ? "🌫️" : c <= 57 ? "🌦️" : c <= 67 ? "🌧️" : c <= 77 ? "🌨️" : c <= 82 ? "🌧️" : c <= 86 ? "🌨️" : "⛈️";
+const wmoWords = c => c === 0 ? "clear" : c <= 2 ? "partly cloudy" : c === 3 ? "cloudy" : c <= 48 ? "foggy" : c <= 57 ? "drizzle" : c <= 67 ? "rain" : c <= 77 ? "snow" : c <= 82 ? "showers" : c <= 86 ? "snow showers" : "storms";
 async function loadWeather() {
   try { S.weather = (await api("/api/weather")).data; } catch (_) { S.weather = null; }
   renderWeather();
 }
 function renderWeather() {
   const w = S.weather, now = $("#now-weather"), fc = $("#forecast");
+  $("#hero-weather").textContent = w ? `${Math.round(w.current.temperature_2m)}° and ${wmoWords(w.current.weather_code)} · high ${Math.round(w.daily.temperature_2m_max[0])}°, low ${Math.round(w.daily.temperature_2m_min[0])}°` : "";
+  $("#f-weather").textContent = w ? `${WMO(w.current.weather_code)} ${Math.round(w.current.temperature_2m)}° · ${wmoWords(w.current.weather_code)}` : "";
   if (!w) {
     now.innerHTML = ""; fc.innerHTML = `<h3>Weather</h3><div class="empty">${S.cfg.location.lat == null ? "Set your town in Setup to see the forecast." : "The forecast isn't available right now."}</div>`; return;
   }
@@ -274,7 +278,7 @@ function renderWeather() {
 }
 
 // ------------------------------------------------------------------ smart home
-const ICON = { room: "🏠", light: "💡", plug: "🔌", fan: "🌀" };
+const ICON = { room: "home", light: "bulb", plug: "plug", fan: "fan" };
 async function loadDevices() {
   try {
     const r = await api("/api/devices"); S.devices = r.data; S.deviceErrors = r.errors || {};
@@ -283,7 +287,7 @@ async function loadDevices() {
 }
 function tile(d) {
   const t = h(`<div class="tile ${d.on ? "on" : ""} ${d.available ? "" : "off-line"}">
-    <div class="top"><span class="ti">${ICON[d.kind] || "🔌"}</span><div><div class="nm">${esc(d.name)}</div>
+    <div class="top"><span class="ti">${svgIcon(ICON[d.kind] || "plug")}</span><div><div class="nm">${esc(d.name)}</div>
     <div class="st">${d.available ? (d.on ? (d.brightness != null ? `On · ${d.kind === "fan" ? "speed " : ""}${d.brightness}%` : "On") : "Off") : "Not responding"}</div></div></div></div>`);
   t.onclick = (e) => { if (e.target.tagName !== "INPUT") setDevice(d, { on: !d.on }); };
   if (d.brightness != null && d.available) {
@@ -322,7 +326,7 @@ function renderDevices() {
 S.lists = []; S.listId = "groceries";
 async function loadLists() {
   try { S.lists = (await api("/api/lists")).data; } catch (e) { toast(e.message, true); }
-  renderLists();
+  renderLists(); renderTonight();
 }
 function renderLists() {
   const tabs = $("#list-tabs"); tabs.innerHTML = "";
@@ -512,6 +516,7 @@ async function renderSetup() {
     <div class="modal-actions"><button class="btn primary" id="kasa-save">Save &amp; search again</button></div>
   </div>
 
+  <div class="card setup-card"><h3>Photo frame</h3><div id="frame-setup"></div></div>
   <div class="card setup-card"><h3>Updates</h3><div id="update-setup"></div></div>
 
   <div class="card setup-card"><h3>Voice</h3><div id="voice-setup"></div></div>
@@ -598,6 +603,7 @@ async function renderSetup() {
   renderHubspaceSetup();
   renderAidotSetup();
   renderUpdateSetup();
+  renderFrameSetup();
   renderVoiceSetup($("#voice-setup"));
 }
 
@@ -783,6 +789,9 @@ async function onVoice(m) {
     if (m.live) setTimeout(() => openLive(m.live), 300);
     if (m.refresh === "lists" && S.view === "lists") loadLists();
     if (m.refresh === "home") setTimeout(loadDevices, 800);
+    if (m.refresh === "timers") loadTimers();
+    if (m.refresh === "meals") loadMeals();
+    if (m.refresh === "notes") loadNotes();
     bubble(undefined, m.say || "", m.say ? 8000 : 2000);
     if (m.say && S.cfg.voice?.speak !== false) await speak(m.say);
   }
@@ -851,6 +860,311 @@ async function renderVoiceSetup(box) {
 }
 
 // ------------------------------------------------------------------ modal
+// ------------------------------------------------------------------ icons (drawn, so they look the same on every machine)
+const ICONS = {
+  sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="8.5" cy="14.5" r=".9" fill="currentColor"/><circle cx="12" cy="14.5" r=".9" fill="currentColor"/>',
+  list: '<path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M3.8 6.5l1.2 1.2 2-2.4M3.8 12l1.2 1.2 2-2.4"/><circle cx="5" cy="17.5" r="1.1"/>',
+  meal: '<path d="M4 3v7a3 3 0 0 0 3 3v8M7 3v6M10 3v7a3 3 0 0 1-3 3"/><path d="M17 21V3c-2.5 1.5-3.5 4.5-3.5 8h3.5"/>',
+  bulb: '<path d="M9 17.5h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2v.2h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',
+  camera: '<rect x="2.5" y="6.5" width="13" height="11" rx="2.5"/><path d="M15.5 10.5l6-3.5v10l-6-3.5"/>',
+  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  timer: '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 2.5h5M19 6l1.5-1.5"/>',
+  home: '<path d="M3.5 11L12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5.5h4V20"/>',
+  plug: '<path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0V8zM12 16.5V21"/>',
+  fan: '<circle cx="12" cy="12" r="1.8"/><path d="M12 10.2C11 6 12.5 3 15 3.5c2.3.5 1.5 4.5-3 6.7zM13.8 12.6c4 1.3 6 4 4.4 5.9-1.5 1.8-4.7-.9-4.4-5.9zM10.3 12.8c-3 3-6.4 3.4-7.1 1-.7-2.3 3.3-3.6 7.1-1z"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',
+  note: '<path d="M5 3.5h14v11l-5 5H5z"/><path d="M14 19.5v-5h5M8.5 8h7M8.5 11.5h5"/>',
+  cart: '<path d="M3 4h2.5l2.2 11h10.6l2-7.5H6.6"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+};
+const svgIcon = name => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+function applyIcons(root = document) {
+  $$("[data-icon]", root).forEach(el => { el.innerHTML = svgIcon(el.dataset.icon); });
+  $("#mic").innerHTML = svgIcon("mic");
+}
+
+// ------------------------------------------------------------------ sky: the background follows the time of day
+const SKIES = [  // [from hour, top color, glow color]
+  [0, "#070a1c", "#1a1240"], [5, "#1b1838", "#5a3a6e"], [7, "#16294f", "#3e5c9a"], [10, "#0f2c55", "#2d6aa8"],
+  [16, "#22204a", "#8a4a6a"], [18.5, "#1a1438", "#5b2f63"], [20.5, "#0b1026", "#1b1440"],
+];
+function paintSky(now) {
+  const hr = now.getHours() + now.getMinutes() / 60;
+  let sky = SKIES[0]; for (const s of SKIES) if (hr >= s[0]) sky = s;
+  if (paintSky.last === sky) return; paintSky.last = sky;
+  document.documentElement.style.setProperty("--sky1", sky[1]);
+  document.documentElement.style.setProperty("--sky2", sky[2]);
+}
+
+// ------------------------------------------------------------------ "tonight" cards on Today
+function renderTonight() {
+  const box = $("#tonight"); if (!box) return;
+  const meal = (S.meals || {})[ymd(new Date())];
+  const groc = (S.lists || []).find(l => l.id === "groceries");
+  const left = groc ? groc.items.filter(i => !i.done).length : 0;
+  box.innerHTML = `
+    <button class="mini" data-go="meals"><span class="mi">${svgIcon("meal")}</span><div><div class="ml">Dinner tonight</div>
+      <div class="mv">${meal ? esc(meal) : `<span class="muted">Tap to plan</span>`}</div></div></button>
+    <button class="mini g" data-go="lists"><span class="mi">${svgIcon("cart")}</span><div><div class="ml">Groceries</div>
+      <div class="mv">${left ? `${left} item${left === 1 ? "" : "s"}` : `<span class="muted">All done</span>`}</div></div></button>`;
+  $$("[data-go]", box).forEach(b => b.onclick = () => { if (b.dataset.go === "lists") S.listId = "groceries"; show(b.dataset.go); });
+}
+
+// ------------------------------------------------------------------ timers
+S.timers = []; S.skew = 0; S.ringing = null;
+async function loadTimers() {
+  try { const r = await api("/api/timers"); S.timers = r.data; S.skew = r.now * 1000 - Date.now(); } catch (_) { /* offline */ }
+  tickTimers();
+}
+const timeLeft = t => t.ends * 1000 - (Date.now() + S.skew);
+function fmtLeft(ms) {
+  const s = Math.max(0, Math.ceil(ms / 1000)), hh = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60;
+  return hh ? `${hh}:${pad(mm)}:${pad(ss)}` : `${mm}:${pad(ss)}`;
+}
+function tickTimers() {
+  const box = $("#timer-pills"); if (!box) return;
+  const list = S.timers.slice(0, 3);
+  box.innerHTML = list.map(t => `<button class="tpill ${timeLeft(t) <= 0 ? "done" : ""}">${svgIcon("timer")}${t.label ? esc(t.label) + " " : ""}${fmtLeft(timeLeft(t))}</button>`).join("");
+  $$(".tpill", box).forEach(b => b.onclick = openTimers);
+  const done = S.timers.find(t => timeLeft(t) <= 0);
+  if (done && !S.ringing) ringAlarm(done);
+  if ($("#timer-list")) paintTimerList();
+}
+function openTimers() {
+  const presets = [1, 3, 5, 10, 15, 20, 30, 60];
+  openModal(`<h2>Timers</h2><div id="timer-list"></div>
+    <div class="field" style="margin:14px 0 12px"><label>Name (optional)</label><input id="t-label" type="text" placeholder="Pizza, laundry, homework…"></div>
+    <div class="presets">${presets.map(m => `<button class="btn" data-min="${m}">${m < 60 ? m + " min" : "1 hour"}</button>`).join("")}</div>
+    <div class="row" style="margin-top:12px"><div class="field"><label>Or minutes</label><input id="t-min" type="number" min="1" max="1440" inputmode="numeric"></div>
+      <button class="btn primary" id="t-start">Start</button></div>
+    <div class="modal-actions"><div class="grow"></div><button class="btn" data-act="close">Close</button></div>`);
+  const start = async (min) => {
+    if (!(min > 0)) return toast("Pick how many minutes", true);
+    try { await api("/api/timers", { method: "POST", body: { seconds: Math.round(min * 60), label: $("#t-label").value } }); }
+    catch (e) { return toast(e.message, true); }
+    closeModal(); loadTimers();
+  };
+  $$("[data-min]", $("#modal")).forEach(b => b.onclick = () => start(+b.dataset.min));
+  $("#t-start").onclick = () => start(+$("#t-min").value);
+  $('[data-act="close"]', $("#modal")).onclick = () => closeModal();
+  paintTimerList();
+}
+function paintTimerList() {
+  const box = $("#timer-list"); if (!box) return;
+  if (!S.timers.length) { box.innerHTML = `<div class="empty">No timers running. Tip: say "set a pizza timer for 12 minutes".</div>`; return; }
+  const ids = S.timers.map(t => t.id).join();
+  if (box.dataset.ids !== ids) {
+    box.dataset.ids = ids;
+    box.innerHTML = S.timers.map(t => `<div class="timer-row" data-id="${t.id}"><div class="left"></div><div class="lb">${esc(t.label || "Timer")}</div>
+      <button class="btn sm" data-cancel="${t.id}">Cancel</button></div>`).join("");
+    $$("[data-cancel]", box).forEach(b => b.onclick = async () => {
+      await api(`/api/timers/${b.dataset.cancel}`, { method: "DELETE" }).catch(() => {}); loadTimers();
+    });
+  }
+  S.timers.forEach(t => { const el = $(`[data-id="${t.id}"] .left`, box); if (el) el.textContent = timeLeft(t) <= 0 ? "Done" : fmtLeft(timeLeft(t)); });
+}
+function ringAlarm(t) {
+  S.ringing = t.id; closeFrame();
+  $("#a-title").textContent = `${t.label ? t.label[0].toUpperCase() + t.label.slice(1) + " timer" : "Timer"} done`;
+  $("#alarm").classList.remove("hidden");
+  S.wakeUntil = Date.now() + 2 * 60e3;
+  let ctx = null;
+  try { ctx = new AudioContext(); } catch (_) { /* no audio */ }
+  const beep = () => {
+    if (!ctx) return;
+    if (ctx.state === "suspended") ctx.resume();
+    [0, .18, .36].forEach(off => {
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = "sine"; o.frequency.value = 880;
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + off); g.gain.exponentialRampToValueAtTime(0.4, ctx.currentTime + off + .02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + off + .15);
+      o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + off); o.stop(ctx.currentTime + off + .16);
+    });
+  };
+  beep(); const loop = setInterval(beep, 1200);
+  const stop = async () => {
+    clearInterval(loop); clearTimeout(auto); ctx?.close();
+    $("#alarm").classList.add("hidden"); $("#alarm").onpointerdown = null;
+    await api(`/api/timers/${t.id}`, { method: "DELETE" }).catch(() => {});
+    S.timers = S.timers.filter(x => x.id !== t.id); S.ringing = null; tickTimers();
+  };
+  const auto = setTimeout(stop, 5 * 60e3);
+  $("#alarm").onpointerdown = e => { e.stopPropagation(); stop(); };
+}
+$("#timer-btn").onclick = openTimers;
+
+// ------------------------------------------------------------------ meal planner
+S.meals = {}; S.mealWeek = 0;
+async function loadMeals() {
+  try { S.meals = (await api("/api/meals")).data || {}; } catch (_) { /* offline */ }
+  renderMeals(); renderTonight();
+}
+function renderMeals() {
+  const box = $("#meal-week"); if (!box) return;
+  const today = startOfDay(new Date());
+  const sunday = addDays(today, -today.getDay() + 7 * S.mealWeek);
+  box.innerHTML = "";
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(sunday, i), meal = S.meals[ymd(d)];
+    const b = h(`<button class="mealday ${sameDay(d, today) ? "today" : ""}"><div class="wd">${sameDay(d, today) ? "Tonight" : WD[d.getDay()]}</div>
+      <div class="dn">${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}</div><div class="mi">${svgIcon("meal")}</div>
+      <div class="meal ${meal ? "" : "none"}">${meal ? esc(meal) : "+ Add dinner"}</div></button>`);
+    b.onclick = () => editMeal(d);
+    box.appendChild(b);
+  }
+}
+function editMeal(d) {
+  const key = ymd(d), current = S.meals[key] || "";
+  const recent = [...new Set(Object.entries(S.meals).sort((a, b) => b[0].localeCompare(a[0])).map(e => e[1]))].filter(m => m !== current).slice(0, 12);
+  openModal(`<h2>Dinner · ${esc(dayName(d))}</h2>
+    <div class="field"><label>What's for dinner?</label><input id="m-meal" type="text" value="${esc(current)}" placeholder="Tacos, spaghetti, leftovers…"></div>
+    ${recent.length ? `<div class="muted" style="margin-top:14px">Recent</div><div class="recent">${recent.map(m => `<button class="chip" data-meal="${esc(m)}">${esc(m)}</button>`).join("")}</div>` : ""}
+    <div class="modal-actions"><button class="btn primary" data-act="save">Save</button>${current ? `<button class="btn" data-act="clear">Clear</button>` : ""}
+      <div class="grow"></div><button class="btn" data-act="close">Cancel</button></div>`);
+  const save = async (meal) => {
+    try { await api(`/api/meals/${key}`, { method: "PUT", body: { meal } }); } catch (e) { return toast(e.message, true); }
+    closeModal(); loadMeals();
+  };
+  $$("[data-meal]", $("#modal")).forEach(b => b.onclick = () => save(b.dataset.meal));
+  $('[data-act="save"]', $("#modal")).onclick = () => save($("#m-meal").value);
+  $('[data-act="clear"]', $("#modal"))?.addEventListener("click", () => save(""));
+  $('[data-act="close"]', $("#modal")).onclick = () => closeModal();
+}
+$("#meal-prev").onclick = () => { S.mealWeek--; renderMeals(); };
+$("#meal-next").onclick = () => { S.mealWeek++; renderMeals(); };
+$("#meal-this").onclick = () => { S.mealWeek = 0; renderMeals(); };
+
+// ------------------------------------------------------------------ family notes
+S.notes = [];
+async function loadNotes() {
+  try { S.notes = (await api("/api/notes")).data || []; } catch (_) { /* offline */ }
+  renderNotes();
+}
+function renderNotes() {
+  const box = $("#today-notes"); if (!box) return;
+  box.innerHTML = `<h3>Family notes<button class="more" id="note-add">+ Note</button></h3><div class="notes-grid"></div>`;
+  const grid = $(".notes-grid", box);
+  if (!S.notes.length) grid.appendChild(h(`<div class="empty">Leave a note for the family.</div>`));
+  S.notes.slice(0, 4).forEach(n => grid.appendChild(noteCard(n)));
+  $("#note-add").onclick = newNote;
+}
+function noteCard(n) {
+  const p = n.personId && S.cfg.people.find(x => x.id === n.personId);
+  const hrs = Math.round((Date.now() / 1000 - n.created) / 3600);
+  const ago = hrs < 1 ? "just now" : hrs < 24 ? `${hrs}h ago` : `${Math.round(hrs / 24)}d ago`;
+  const el = h(`<div class="sticky"><div>${esc(n.text)}</div><div class="by">${p ? esc(p.name) + " · " : ""}${ago}</div><button class="x" title="Remove">✕</button></div>`);
+  $(".x", el).onclick = async () => {
+    await api(`/api/notes/${n.id}`, { method: "DELETE" }).catch(e => toast(e.message, true)); loadNotes();
+  };
+  return el;
+}
+function newNote() {
+  let who = null;
+  openModal(`<h2>New note</h2>
+    <div class="field"><label>Note</label><input id="n-text" type="text" maxlength="240" placeholder="Dog has been fed, back at 6…"></div>
+    ${S.cfg.people.length > 1 ? `<div class="muted" style="margin-top:14px">From</div><div class="recent" id="n-who">${S.cfg.people.map(p => `<button class="chip" style="--c:${esc(p.color)}" data-p="${esc(p.id)}"><span class="dot"></span>${esc(p.name)}</button>`).join("")}</div>` : ""}
+    <div class="modal-actions"><button class="btn primary" data-act="save">Post note</button><div class="grow"></div><button class="btn" data-act="close">Cancel</button></div>`);
+  $$("[data-p]", $("#modal")).forEach(b => b.onclick = () => {
+    who = who === b.dataset.p ? null : b.dataset.p;
+    $$("[data-p]", $("#modal")).forEach(x => x.classList.toggle("sel", x.dataset.p === who));
+  });
+  $('[data-act="save"]', $("#modal")).onclick = async () => {
+    try { await api("/api/notes", { method: "POST", body: { text: $("#n-text").value, personId: who } }); }
+    catch (e) { return toast(e.message, true); }
+    closeModal(); loadNotes();
+  };
+  $('[data-act="close"]', $("#modal")).onclick = () => closeModal();
+  setTimeout(() => $("#n-text")?.focus(), 50);
+}
+
+// ------------------------------------------------------------------ photo frame (screensaver)
+S.photos = []; S.frameAt = 0; S.frameIdx = -1;
+const frameCfg = () => Object.assign({ enabled: true, idle_minutes: 5, seconds: 15 }, S.cfg?.frame || {});
+async function loadPhotos() {
+  try { S.photos = (await api("/api/photos")).data || []; } catch (_) { /* offline */ }
+}
+function tickFrame() {
+  const f = $("#frame"), c = frameCfg(), now = new Date();
+  if (f.classList.contains("hidden")) {
+    const busy = !$("#modal").classList.contains("hidden") || !$("#viewer").classList.contains("hidden")
+      || !$("#alarm").classList.contains("hidden") || !$("#voice-bubble").classList.contains("hidden") || S.view === "setup";
+    if (c.enabled && !busy && Date.now() - S.lastTouch > c.idle_minutes * 60e3) openFrame();
+    return;
+  }
+  $("#f-time").innerHTML = clockTime(now) + (S.cfg?.clock_24h ? "" : `<small style="font-size:40px;margin-left:10px">${now.getHours() < 12 ? "AM" : "PM"}</small>`);
+  $("#f-date").textContent = now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  if (Date.now() - S.frameAt > c.seconds * 1000) nextPhoto();
+}
+function openFrame() {
+  closeModal(true); hideOsk();
+  const f = $("#frame"); f.classList.remove("hidden");
+  f.classList.toggle("no-photos", !S.photos.length);
+  const now = new Date();
+  const next = S.events.filter(ev => visible(ev) && !ev.allDay && parse(ev.start) > now).sort((a, b) => a.start.localeCompare(b.start))[0];
+  $("#f-next").textContent = next ? `Next: ${next.title} · ${dayName(parse(next.start))} ${fmtTime(parse(next.start))}` : "";
+  S.frameAt = 0; tickFrame();
+}
+function closeFrame() {
+  const f = $("#frame"); if (f.classList.contains("hidden")) return;
+  f.classList.add("hidden"); $$(".ph", f).forEach(p => p.classList.remove("show"));
+}
+function nextPhoto() {
+  S.frameAt = Date.now();
+  if (!S.photos.length) return;
+  let i = Math.floor(Math.random() * S.photos.length);
+  if (S.photos.length > 1 && i === S.frameIdx) i = (i + 1) % S.photos.length;
+  S.frameIdx = i;
+  const url = `/api/photos/${encodeURIComponent(S.photos[i])}`;
+  const img = new Image();
+  img.onload = () => {
+    const f = $("#frame"), cur = $(".ph.show", f), nxt = cur && cur.classList.contains("a") ? $(".ph.b", f) : $(".ph.a", f);
+    nxt.style.backgroundImage = `url("${url}")`;
+    nxt.classList.remove("show"); void nxt.offsetWidth; nxt.classList.add("show");
+    cur?.classList.remove("show");
+  };
+  img.src = url;
+}
+$("#frame").addEventListener("pointerdown", e => { e.stopPropagation(); S.lastTouch = Date.now(); closeFrame(); });
+function renderFrameSetup() {
+  const box = $("#frame-setup"); if (!box) return;
+  const c = frameCfg();
+  const opt = (vals, cur, label) => vals.map(v => `<option value="${v}" ${v === cur ? "selected" : ""}>${label(v)}</option>`).join("");
+  box.innerHTML = `<p class="help">When nobody has touched the screen for a while, it turns into a photo frame with a big clock, the weather and what's next on the calendar. Tap anywhere to go back.</p>
+    <div class="row"><div class="field"><label>Photo frame</label><select id="f-on"><option value="1">On</option><option value="0" ${c.enabled ? "" : "selected"}>Off</option></select></div>
+      <div class="field"><label>Start after</label><select id="f-idle">${opt([2, 5, 10, 15, 30], c.idle_minutes, v => `${v} minutes idle`)}</select></div>
+      <div class="field"><label>Change photo every</label><select id="f-sec">${opt([10, 15, 30, 60], c.seconds, v => `${v} seconds`)}</select></div></div>
+    <div class="modal-actions"><button class="btn primary" id="f-save">Save</button><button class="btn" id="f-prev">Preview</button>
+      <button class="btn" id="f-add">+ Add photos</button><input id="f-file" type="file" accept="image/*" multiple class="hidden"></div>
+    <div class="photo-grid" id="f-photos"></div>`;
+  const grid = $("#f-photos");
+  grid.innerHTML = S.photos.length ? "" : `<div class="empty">No photos yet: the frame shows a night-sky clock until you add some. You can also copy photos into the "photos" folder inside the data folder.</div>`;
+  S.photos.forEach(name => {
+    const t = h(`<div class="ph-t" style="background-image:url('/api/photos/${encodeURIComponent(name)}')"><button title="Remove">✕</button></div>`);
+    $("button", t).onclick = async () => {
+      await api(`/api/photos/${encodeURIComponent(name)}`, { method: "DELETE" }).catch(e => toast(e.message, true));
+      await loadPhotos(); renderFrameSetup();
+    };
+    grid.appendChild(t);
+  });
+  $("#f-save").onclick = async () => {
+    const frame = { enabled: $("#f-on").value === "1", idle_minutes: +$("#f-idle").value, seconds: +$("#f-sec").value };
+    try { await api("/api/config", { method: "PUT", body: { frame } }); S.cfg.frame = frame; toast("Saved"); } catch (e) { toast(e.message, true); }
+  };
+  $("#f-prev").onclick = () => openFrame();
+  $("#f-add").onclick = () => $("#f-file").click();
+  $("#f-file").onchange = async () => {
+    const files = [...$("#f-file").files]; if (!files.length) return;
+    const fd = new FormData(); files.forEach(f => fd.append("file", f, f.name));
+    toast(`Uploading ${files.length} photo${files.length === 1 ? "" : "s"}…`);
+    try {
+      const r = await (await fetch("/api/photos", { method: "POST", body: fd })).json();
+      if (!r.ok) throw new Error(r.error || "Upload failed");
+      toast(`Added ${r.data.length} photo${r.data.length === 1 ? "" : "s"}`);
+    } catch (e) { toast(e.message, true); }
+    await loadPhotos(); renderFrameSetup();
+  };
+}
+
 let onModalClose = null;
 function openModal(html, onClose) {
   if (onModalClose) { const f = onModalClose; onModalClose = null; f(); }
@@ -914,11 +1228,14 @@ document.addEventListener("pointerdown", e => {
 function show(view) {
   if (S.view === "cameras" && view !== "cameras") closeViewer();
   S.view = view;
+  document.body.className = document.body.className.replace(/\bv-\w+/g, "").trim() + " v-" + view;
   $$("#nav button").forEach(b => b.classList.toggle("active", b.dataset.view === view));
   $$(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + view));
   hideOsk();
   if (view === "home") loadDevices();
   if (view === "lists") loadLists();
+  if (view === "meals") loadMeals();
+  if (view === "today") { loadNotes(); loadMeals(); }
   if (view === "cameras") loadCameras();
   if (view === "calendar") { loadEvents(); renderCalendar(); }
   if (view === "setup") renderSetup();
@@ -943,6 +1260,12 @@ function tick() {
   const now = new Date();
   $("#time").textContent = clockTime(now);
   $("#date").textContent = now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  const ampm = S.cfg?.clock_24h ? "" : `<small>${now.getHours() < 12 ? "AM" : "PM"}</small>`;
+  $("#big-time").innerHTML = clockTime(now) + ampm;
+  $("#big-date").textContent = $("#date").textContent;
+  const hr = now.getHours();
+  $("#greet").textContent = hr < 5 ? "Good night" : hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : "Good evening";
+  paintSky(now); tickTimers(); tickFrame();
   // night dimming
   const n = S.cfg?.night;
   const night = $("#night");
@@ -957,7 +1280,7 @@ function tick() {
     night.style.pointerEvents = dim ? "auto" : "none";
   } else night.classList.add("hidden");
   // go back to Today after 3 idle minutes
-  if (Date.now() - S.lastTouch > 3 * 60e3 && (S.view !== "today" || !$("#modal").classList.contains("hidden") || !$("#viewer").classList.contains("hidden"))) {
+  if (Date.now() - S.lastTouch > 3 * 60e3 && $("#frame").classList.contains("hidden") && (S.view !== "today" || !$("#modal").classList.contains("hidden") || !$("#viewer").classList.contains("hidden"))) {
     closeModal(); closeViewer(); show("today"); S.pin = null;
   }
 }
@@ -980,7 +1303,11 @@ async function boot() {
   try { S.cfg = (await api("/api/config")).data; }
   catch (e) { document.body.innerHTML = `<div style="padding:40px;font-size:22px">Can't reach the display server. It may still be starting… (${esc(e.message)})</div>`; setTimeout(() => location.reload(), 5000); return; }
   document.title = S.cfg.home_name;
+  applyIcons(); document.body.classList.add("v-today");
   renderPeopleFilter(); tick(); setInterval(tick, 1000);
+  loadTimers(); setInterval(loadTimers, 10e3);
+  loadMeals(); loadNotes(); loadPhotos(); loadLists();
+  setInterval(() => { loadNotes(); loadMeals(); if (S.view !== "lists") loadLists(); }, 60e3);
   loadEvents(true); loadWeather(); loadDevices();
   setInterval(() => loadEvents(true), 5 * 60e3);
   setInterval(loadWeather, 15 * 60e3);
@@ -990,6 +1317,6 @@ async function boot() {
   startVoice();
   watchVersion();
   const start = location.hash.slice(1);
-  if (["calendar", "lists", "home", "cameras", "setup"].includes(start)) show(start);
+  if (["calendar", "lists", "meals", "home", "cameras", "setup"].includes(start)) show(start);
 }
 boot();
