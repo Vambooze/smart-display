@@ -309,13 +309,14 @@ function renderDevices() {
   Object.values(errs).filter(Boolean).forEach(m => notes.appendChild(h(`<div class="note">${esc(m)}</div>`)));
   const box = $("#home-tiles"); box.innerHTML = "";
   const groups = [["Rooms", d => d.kind === "room"], ["AiDot lights", d => d.brand === "AiDot"], ["Hue lights", d => d.brand === "Hue" && d.kind === "light"],
-    ["Hubspace", d => d.brand === "Hubspace"], ["Kasa", d => d.brand === "Kasa"]];
+    ["Hubspace", d => d.brand === "Hubspace"], ["Kasa", d => d.brand === "Kasa"],
+    ...["WiZ", "Govee", "LIFX", "Meross", "Wemo", "Shelly"].map(b => [b, d => d.brand === b])];
   for (const [label, test] of groups) {
     const list = S.devices.filter(test); if (!list.length) continue;
     const g = h(`<div class="group"><h3>${label}</h3><div class="tiles"></div></div>`);
     list.forEach(d => $(".tiles", g).appendChild(tile(d))); box.appendChild(g);
   }
-  if (!S.devices.length) box.appendChild(h(`<div class="empty">${S.integ.length ? "No devices found yet. Finish signing in to your brands in Setup → Devices." : "No device brands added yet. Go to Setup → Devices and search for your brand (AiDot, Kasa, Hue, Hubspace, Blink…)."}</div>`));
+  if (!S.devices.length) box.appendChild(h(`<div class="empty">${S.integ.length ? "No devices found yet. Finish signing in to your brands in Setup → Devices." : "No device brands added yet. Go to Setup → Devices and search for your brand (AiDot, Kasa, Hue, WiZ, Govee, Shelly…)."}</div>`));
   const quick = $("#quick-devices .tiles"); quick.innerHTML = "";
   const q = S.devices.filter(d => d.kind === "room").concat(S.devices.filter(d => d.brand !== "Hue")).slice(0, 6);
   q.forEach(d => { const t = tile(d); $("input", t)?.remove(); quick.appendChild(t); });
@@ -501,6 +502,8 @@ async function renderSetup() {
       <div class="field"><label>Kasa app password</label><input id="kasa-pass" type="password" placeholder="${cfg.kasa.has_password ? "•••• (saved)" : ""}"></div></div>
     <div class="modal-actions"><button class="btn primary" id="kasa-save">Save &amp; search again</button></div>
   </div>
+
+  <div id="extra-hubs"></div>
 
   <div class="card setup-card"><h3>Photo frame</h3><div id="frame-setup"></div></div>
   <div class="card setup-card"><h3>Updates</h3><div id="update-setup"></div></div>
@@ -1152,7 +1155,7 @@ async function renderIntegSetup(query) {
   const box = $("#integ-setup"); if (!box) return;
   if (query === undefined) {
     box.innerHTML = `<p class="help">Search for the brand of your lights, plugs or cameras and tap <b>Add</b>. The display downloads what it needs in the background; then sign in below.</p>
-      <div class="list-add"><input id="integ-q" type="text" placeholder="Search brands: AiDot, Kasa, Hue, Hubspace, Blink…"></div>
+      <div class="list-add"><input id="integ-q" type="text" placeholder="Search brands: AiDot, Kasa, Hue, WiZ, Govee, Meross, Wemo, Shelly…"></div>
       <div id="integ-results"></div>`;
     $("#integ-q").oninput = () => renderIntegSetup($("#integ-q").value);
     query = "";
@@ -1185,9 +1188,51 @@ async function renderIntegSetup(query) {
   if (S.integ.includes("aidot") && !was.includes("aidot")) renderAidotSetup();
   if (S.integ.some(i => !was.includes(i))) loadDevices();
   renderIntegSetup.shown = S.integ.slice();
+  renderExtraHubs();
   clearTimeout(renderIntegSetup.poll);
   if (r.data.some(it => it.state === "installing") && S.view === "setup")
     renderIntegSetup.poll = setTimeout(() => renderIntegSetup($("#integ-q")?.value || ""), 2000);
+}
+
+// simpler brands share one setup card (fields come from the server)
+const EXTRA_HUBS = ["wiz", "govee", "lifx", "meross", "wemo", "shelly"];
+function renderExtraHubs() {
+  const box = $("#extra-hubs"); if (!box) return;
+  const want = EXTRA_HUBS.filter(i => S.integ.includes(i));
+  $$("[data-hub]", box).forEach(c => { if (!want.includes(c.dataset.hub)) c.remove(); });
+  for (const id of want) {
+    if ($(`[data-hub="${id}"]`, box)) continue;
+    const card = h(`<div class="card setup-card" data-hub="${id}"><h3></h3><div class="hub-body"><div class="status">Loading…</div></div></div>`);
+    box.appendChild(card); renderHub(id);
+  }
+}
+async function renderHub(id) {
+  const card = $(`#extra-hubs [data-hub="${id}"]`); if (!card) return;
+  let st;
+  try { st = (await api(`/api/hub/${id}`)).data; } catch (e) { $(".hub-body", card).innerHTML = `<div class="status bad">${esc(e.message)}</div>`; return; }
+  $("h3", card).textContent = st.brand;
+  const statusLine = st.error ? `<div class="status bad">${esc(st.error)}</div>`
+    : st.needs_setup && !st.configured ? `<div class="status">Not connected yet</div>`
+    : `<div class="status good">✓ ${st.count} device${st.count === 1 ? "" : "s"} found</div>`;
+  const fields = st.fields.map(f => `<div class="field"><label>${esc(f.label)}</label>
+      <input data-key="${esc(f.key)}" type="${f.type === "password" ? "password" : f.type === "email" ? "email" : "text"}" value="${esc(f.value)}" placeholder="${f.type === "password" && f.set ? "•••• (saved)" : ""}">
+      ${f.help ? `<p class="help" style="margin:6px 0 0">${esc(f.help)}</p>` : ""}</div>`).join("");
+  $(".hub-body", card).innerHTML = `${statusLine}<div class="form">${fields}</div>
+    <div class="modal-actions">${st.fields.length ? `<button class="btn primary" data-a="save">${st.needs_setup ? "Save & connect" : "Save"}</button>` : ""}
+      <button class="btn" data-a="scan">Search again</button>${st.needs_setup && st.configured ? `<button class="btn" data-a="forget">Disconnect</button>` : ""}</div>`;
+  const act = async (b, fn) => { b.disabled = true; try { await fn(); } catch (e) { toast(e.message, true); } b.disabled = false; renderHub(id); loadDevices(); };
+  $('[data-a="save"]', card)?.addEventListener("click", e => act(e.target, async () => {
+    const body = {}; $$("[data-key]", card).forEach(i => body[i.dataset.key] = i.value);
+    toast(`Connecting to ${st.brand}…`);
+    const n = (await api(`/api/hub/${id}`, { method: "POST", body })).data;
+    toast(`${st.brand}: found ${n} device${n === 1 ? "" : "s"}`);
+  }));
+  $('[data-a="scan"]', card).onclick = e => act(e.target, async () => {
+    toast(`Looking for ${st.brand} devices…`);
+    const n = (await api(`/api/hub/${id}/scan`, { method: "POST" })).data;
+    toast(`${st.brand}: found ${n} device${n === 1 ? "" : "s"}`);
+  });
+  $('[data-a="forget"]', card)?.addEventListener("click", e => act(e.target, () => api(`/api/hub/${id}`, { method: "DELETE" })));
 }
 
 let onModalClose = null;

@@ -23,6 +23,10 @@ async def list_all(app):
         hs = app["hubspace"]
         tiles += hs.list()
         errors["hubspace"] = hs.error if hs.state == "error" else None
+    for integ_id in integrations.EXTRA:
+        if on(integ_id):
+            tiles += await app[integ_id].list(app["http"])
+            errors[integ_id] = app[integ_id].error
     if kasa_task:
         tiles += await kasa_task
         errors["kasa"] = app["kasa"].error
@@ -39,6 +43,8 @@ async def set_one(app, dev_id, on=None, brightness=None):
         await app["hubspace"].set(dev_id, on, brightness)
     elif dev_id.startswith("hue:"):
         await app["hue"].set(app["http"], app["cfg"], dev_id, on, brightness)
+    elif dev_id.split(":", 1)[0] in integrations.EXTRA:
+        await app[dev_id.split(":", 1)[0]].set(app["http"], dev_id, on, brightness)
     else:
         raise KeyError("Unknown device")
 
