@@ -262,6 +262,7 @@ def clean(text, wake):
     text = text.lower().replace("’", "'")
     text = re.sub(r"[^\w%' ]+", " ", text)
     text = " ".join(text.split())
+    text = re.sub(r"\bturn of\b", "turn off", text)   # a common mishearing
     after = find_wake(text, wake)
     if after is not None and text.startswith(tuple(WAKE_WORDS.get(wake, [wake]))):
         text = after
@@ -395,7 +396,8 @@ async def websocket(request):
                 st["speech_at"] = now
             await loop.run_in_executor(None, cmd_rec.AcceptWaveform, frame)
             partial = json.loads(cmd_rec.PartialResult()).get("partial", "")
-            if partial:
+            if partial and partial != st.get("last_partial"):
+                st["last_partial"] = partial
                 await ws.send_json({"type": "partial", "text": clean(partial, wake)})
             elapsed = now - st["started"]
             if not st["heard_speech"] and elapsed > WAIT_FOR_SPEECH:
@@ -439,6 +441,25 @@ def setup_routes(app):
         return web.json_response({"ok": True, "data": style(request.app["cfg"], result)})
 
     app["voice"] = VoiceEngine()
+
+    async def fetch_upgrades(app):
+        """Displays that already use voice get the better recognizer (and the Jarvis voice when
+        Jarvis is the wake word) in the background, without anyone touching Setup."""
+        vc = app["cfg"].get("voice", {})
+        ready = models_ready()
+        if not vc.get("enabled") or not ready["speech_to_text"]:
+            return
+        want = []
+        acc = vc.get("accuracy", "better")
+        if acc in WHISPER_SIZES and not ready["whisper"][acc]:
+            want.append(acc)
+        if vc.get("wake") == "jarvis" and not ready["jarvis_voice"]:
+            want.append("jarvis")
+        if want:
+            log.info("Fetching voice upgrades: %s", want)
+            await asyncio.sleep(30)
+            await app["voice"].download(tuple(want))
+    app.on_startup.append(lambda a: asyncio.ensure_future(fetch_upgrades(a)) and None)
     app.router.add_get("/api/voice/ws", websocket)
     app.router.add_get("/api/voice/status", status)
     app.router.add_post("/api/voice/download", download)

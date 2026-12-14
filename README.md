@@ -36,7 +36,10 @@ from the screen, no sign-in needed.
   "what's on Sam's calendar tomorrow", "what's next", "what's the weather", "show me the front door camera",
   "set a timer for ten minutes", "how much time is left", "cancel the timer", "what's for dinner",
   "add tacos for dinner tomorrow", "leave a note that soccer is cancelled".
-  Or tap the 🎤 button instead of saying the wake word. Speech is recognized on the laptop
+  Or tap the 🎤 button instead of saying the wake word. For much better understanding, pick
+  **Speech recognition: Better (Whisper)** in Setup → Voice: it downloads once (about 150 MB), runs on
+  the laptop, and is told the names of your lights, lists and people. With the wake word **Jarvis**,
+  answers come in a British butler voice and manner ("Very good, sir."). Speech is recognized on the laptop
   (Vosk) and answers are spoken by Piper; nothing is sent online or recorded. Arming cameras
   is screen-only on purpose.
 - **Setup**: people and calendar links, town for weather, night dimming, photo frame, Hue pairing,
